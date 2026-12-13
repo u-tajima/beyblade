@@ -490,7 +490,7 @@ const animate = (now: number): void => {
   sceneManager.updateWallOcclusion(
     sceneManager.camera.position,
     cameraDirector.getCurrentTarget(),
-    appMode === 'battle',
+    true,
   );
   beyRenderer.sync(
     world.beys,

@@ -7,7 +7,7 @@ export type CameraMode = 'customize' | 'assembling' | 'battle';
 const BASE_FOV = 42;
 const MICRO_FOV = 42;
 const AIR_FOV = 44;
-const CUSTOMIZE_FOV = 36;
+const CUSTOMIZE_FOV = 42;
 const SKILL_FOV = 41;
 
 export class CameraDirector {
@@ -57,10 +57,10 @@ export class CameraDirector {
     const targetZOffset = this.viewportAspect < 0.75 ? 0.45 : 0;
     this.overviewTarget.set(0, 0.25, targetZOffset);
 
-    // 2. カスタマイズ＆アセンブリ専用クローズアップカメラ（大型AAAブレード刃先まで余白付きで収まる）
-    const customDist = this.viewportAspect < 0.7 ? 6.55 : 4.7;
-    this.customizePos.set(0, 2.85, customDist);
-    this.customizeTarget.set(0, 1.18, 0);
+    // 2. カスタマイズ＆アセンブリ専用クローズアップカメラ（壁の内側 r<6.2 かつ大型AAAブレード刃先まで余白付きで収まる）
+    const customDist = this.viewportAspect < 0.7 ? 5.45 : 4.15;
+    this.customizePos.set(0, 2.72, customDist);
+    this.customizeTarget.set(0, 1.16, 0);
   }
 
   public triggerAssembleSnapShake(): void {
