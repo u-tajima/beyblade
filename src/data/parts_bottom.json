@@ -1,0 +1,29 @@
+[
+  {
+    "id": "bottom_flat_mode",
+    "name": "Rush Flat Driver",
+    "modelPath": "models/bottom_flat_mode.glb",
+    "friction": 0.68,
+    "recovery": 0.92,
+    "staminaDrain": 1.12,
+    "gimmickId": "mode_change"
+  },
+  {
+    "id": "bottom_sharp_bearing",
+    "name": "Bearing Needle",
+    "modelPath": "models/bottom_sharp_bearing.glb",
+    "friction": 0.32,
+    "recovery": 1.04,
+    "staminaDrain": 0.82,
+    "gimmickId": "bearing_guard"
+  },
+  {
+    "id": "bottom_wide_anchor",
+    "name": "Anchor Wide Defense",
+    "modelPath": "models/bottom_wide_anchor.glb",
+    "friction": 0.48,
+    "recovery": 1.26,
+    "staminaDrain": 0.94,
+    "gimmickId": "anchor_lock"
+  }
+]

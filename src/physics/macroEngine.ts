@@ -1,0 +1,635 @@
+import {
+  getDefaultSelection,
+  resolveLoadout,
+  type LoadoutSelection,
+} from '../data/partsCatalog';
+import { MicroEngine } from './microEngine';
+import {
+  STADIUM_CONFIG,
+  getStadiumHeight,
+  isAngleInOverPocket,
+} from './stadium';
+import type {
+  BeyId,
+  BeyLoadout,
+  BeyState,
+  MacroWorldState,
+  PolarProfile,
+  ShootParams,
+} from './types';
+
+export const FIXED_DT = 1 / 120;
+export const MAX_FRAME_DT = 0.05;
+
+const GRAVITY = 24.0;
+const BASE_BEY_RADIUS = 0.68;
+const INITIAL_OMEGA = 62.0;
+const WOBBLE_START_OMEGA = 22.0;
+const COLLAPSE_OMEGA = 10.5;
+const STOP_OMEGA = 0.45;
+const SCRAPE_TILT_RAD = 0.36;
+const MAX_ACTIVE_TILT_RAD = 0.56;
+const FALLEN_TILT_RAD = 1.24;
+const MAX_FALLEN_TILT_RAD = 1.36;
+const FINISH_OVERLAY_DELAY_SEC = 0.85;
+const WALL_RESTITUTION = 0.76;
+
+function computeMeanRadius(profile: PolarProfile): number {
+  if (profile.radius.length === 0) return BASE_BEY_RADIUS;
+  let sum = 0;
+  for (const r of profile.radius) sum += r;
+  return sum / profile.radius.length;
+}
+
+function createBeyState(
+  id: BeyId,
+  loadout: BeyLoadout,
+  shoot: ShootParams,
+): BeyState {
+  const tiltRad = (Math.max(0, Math.min(35, shoot.tiltDeg)) * Math.PI) / 180;
+  const tiltRatio = tiltRad / ((35 * Math.PI) / 180);
+
+  // CPU は中央〜内周へ素早く陣取り、Player は角度に応じた軌道（水平中央/花びら横断/外周レール突撃）を描く
+  const spawnR =
+    id === 'cpu' ? 1.85 + tiltRatio * 0.55 : 2.3 + tiltRatio * 1.9;
+  const x = Math.cos(shoot.launchAngleRad) * spawnR;
+  const z = Math.sin(shoot.launchAngleRad) * spawnR;
+  const y = getStadiumHeight(spawnR);
+
+  const tx = -Math.sin(shoot.launchAngleRad) * shoot.spinDir;
+  const tz = Math.cos(shoot.launchAngleRad) * shoot.spinDir;
+
+  const rx = -Math.cos(shoot.launchAngleRad);
+  const rz = -Math.sin(shoot.launchAngleRad);
+
+  const tangentSpeed =
+    id === 'cpu'
+      ? (1.2 + tiltRatio * 1.6) * shoot.power
+      : (1.5 + tiltRatio * 4.8) * shoot.power;
+  const inwardSpeed =
+    id === 'cpu'
+      ? (2.6 - tiltRatio * 0.4) * shoot.power
+      : (3.2 - tiltRatio * 0.9) * shoot.power;
+
+  const initialTiltAngle = shoot.launchAngleRad + 0.5;
+  const initialOmega = INITIAL_OMEGA * (0.94 + 0.12 * shoot.power);
+  const meanRadius = computeMeanRadius(loadout.top.profile);
+
+  return {
+    id,
+    radius: meanRadius,
+    mass: loadout.top.mass,
+    inertia: loadout.top.inertia,
+    friction: loadout.bottom.friction,
+    recovery: loadout.bottom.recovery,
+    staminaDrain: loadout.bottom.staminaDrain,
+    burstResistance: loadout.mid.burstResistance,
+    heightOffset: loadout.mid.heightOffset,
+    spinDir: shoot.spinDir,
+    profile: loadout.top.profile,
+    modelPaths: {
+      top: loadout.top.modelPath,
+      mid: loadout.mid.modelPath,
+      bottom: loadout.bottom.modelPath,
+    },
+    pos: { x, y, z },
+    vel: {
+      x: tx * tangentSpeed + rx * inwardSpeed,
+      z: tz * tangentSpeed + rz * inwardSpeed,
+    },
+    spinAngle: 0,
+    omega: initialOmega,
+    maxOmega: initialOmega,
+    tilt: {
+      x: Math.cos(initialTiltAngle) * tiltRad * 0.58,
+      z: Math.sin(initialTiltAngle) * tiltRad * 0.58,
+    },
+    tiltVel: { x: 0, z: 0 },
+    burstDamage: 0,
+    onAccelRail: false,
+    isScraping: false,
+    isCollapsing: false,
+    precessPhase: shoot.launchAngleRad,
+    isOut: false,
+    isStopped: false,
+    isBursted: false,
+    fallVelY: 0,
+  };
+}
+
+export class MacroEngine {
+  private readonly microEngine: MicroEngine;
+  private state: MacroWorldState;
+  private accumulator = 0;
+  private pendingFinishTimer = -1;
+
+  private readonly cpuSelection: LoadoutSelection;
+
+  constructor() {
+    this.microEngine = new MicroEngine();
+    this.cpuSelection = getDefaultSelection('cpu');
+    this.state = this.buildReadyState(16, getDefaultSelection('player'));
+  }
+
+  public getState(): Readonly<MacroWorldState> {
+    return this.state;
+  }
+
+  /**
+   * 試合開始前（シュート待機状態）へリセット
+   */
+  public resetToReady(
+    playerTiltDeg: number,
+    playerSelection: LoadoutSelection = getDefaultSelection('player'),
+  ): void {
+    this.accumulator = 0;
+    this.pendingFinishTimer = -1;
+    this.microEngine.reset();
+    this.state = this.buildReadyState(playerTiltDeg, playerSelection);
+  }
+
+  /**
+   * 待機中のプレイヤー傾き・パーツ構成プレビューを更新
+   */
+  public setReadyPreview(
+    playerTiltDeg: number,
+    playerSelection: LoadoutSelection,
+  ): void {
+    if (this.state.phase !== 'ready') return;
+    this.state = this.buildReadyState(playerTiltDeg, playerSelection);
+  }
+
+  /**
+   * シュート実行してバトル開始
+   */
+  public launch(
+    playerTiltDeg: number,
+    playerSelection: LoadoutSelection = getDefaultSelection('player'),
+  ): void {
+    this.accumulator = 0;
+    this.pendingFinishTimer = -1;
+    this.microEngine.reset();
+
+    const cpuTiltDeg = 4 + Math.random() * 10;
+    const playerLaunchAngle = Math.PI * 0.52 + (Math.random() - 0.5) * 0.14;
+    const cpuLaunchAngle = -Math.PI * 0.45 + (Math.random() - 0.5) * 0.14;
+
+    const playerBey = createBeyState(
+      'player',
+      resolveLoadout(playerSelection),
+      {
+        tiltDeg: playerTiltDeg,
+        launchAngleRad: playerLaunchAngle,
+        power: 1.0,
+        spinDir: 1,
+      },
+    );
+    const cpuBey = createBeyState('cpu', resolveLoadout(this.cpuSelection), {
+      tiltDeg: cpuTiltDeg,
+      launchAngleRad: cpuLaunchAngle,
+      power: 0.96 + Math.random() * 0.06,
+      spinDir: 1,
+    });
+
+    this.state = {
+      phase: 'running',
+      elapsed: 0,
+      beys: [playerBey, cpuBey],
+      result: { winner: null, finishType: 'none' },
+      recentCollisions: [],
+      micro: this.microEngine.getCameraFocus(),
+    };
+  }
+
+  /**
+   * 固定タイムステップ（1/120s）＋ ミクロ物理の timeScale 制御
+   * AGENTS.md 3.1: スローモーション時は FIXED_DT を変えず timeScale のみで制御する
+   */
+  public update(rawDeltaTime: number): void {
+    if (this.state.phase !== 'running') {
+      return;
+    }
+
+    const clampedDt = Math.min(Math.max(rawDeltaTime, 0), MAX_FRAME_DT);
+    this.state.recentCollisions.length = 0;
+
+    // 実時間進行（ヒットストップ解除・スロー余韻・シェイク減衰）
+    this.microEngine.tickRealTime(
+      clampedDt,
+      this.state.beys[0],
+      this.state.beys[1],
+      this.state.recentCollisions,
+    );
+
+    // 決着確定後の余韻タイマー（倒れ込み・場外落下を見届けてから結果オーバーレイを出す）
+    if (this.pendingFinishTimer >= 0) {
+      this.pendingFinishTimer -= clampedDt;
+      if (this.pendingFinishTimer <= 0) {
+        this.finalizeMatchResult();
+        this.state.micro = this.microEngine.getCameraFocus();
+        return;
+      }
+    }
+
+    // ヒットストップ明けの決着判定
+    this.checkMatchConclusion();
+    if (this.state.phase !== 'running') {
+      this.state.micro = this.microEngine.getCameraFocus();
+      return;
+    }
+
+    const timeScale = this.microEngine.getTimeScale();
+    this.accumulator += clampedDt * timeScale;
+
+    let steps = 0;
+    const maxStepsPerFrame = 8;
+    while (this.accumulator >= FIXED_DT && steps < maxStepsPerFrame) {
+      this.stepFixed(FIXED_DT);
+      this.accumulator -= FIXED_DT;
+      steps += 1;
+
+      // ヒットストップ突入または試合終了時は即座にステップを止める
+      if (this.microEngine.getTimeScale() === 0 || this.state.phase !== 'running') {
+        this.accumulator = 0;
+        break;
+      }
+    }
+
+    this.state.micro = this.microEngine.getCameraFocus();
+  }
+
+  private buildReadyState(
+    playerTiltDeg: number,
+    playerSelection: LoadoutSelection,
+  ): MacroWorldState {
+    const playerBey = createBeyState(
+      'player',
+      resolveLoadout(playerSelection),
+      {
+        tiltDeg: playerTiltDeg,
+        launchAngleRad: Math.PI * 0.52,
+        power: 1.0,
+        spinDir: 1,
+      },
+    );
+    const cpuBey = createBeyState('cpu', resolveLoadout(this.cpuSelection), {
+      tiltDeg: 8,
+      launchAngleRad: -Math.PI * 0.45,
+      power: 0.96,
+      spinDir: 1,
+    });
+
+    playerBey.vel.x = 0;
+    playerBey.vel.z = 0;
+    cpuBey.vel.x = 0;
+    cpuBey.vel.z = 0;
+
+    return {
+      phase: 'ready',
+      elapsed: 0,
+      beys: [playerBey, cpuBey],
+      result: { winner: null, finishType: 'none' },
+      recentCollisions: [],
+      micro: this.microEngine.getCameraFocus(),
+    };
+  }
+
+  private stepFixed(dt: number): void {
+    this.state.elapsed += dt;
+
+    for (const bey of this.state.beys) {
+      this.integrateBey(bey, dt);
+    }
+
+    // 2層目（ミクロ衝突エンジン）による極座標＆高低差接触演算
+    this.microEngine.stepPhysics(
+      dt,
+      this.state.elapsed,
+      this.state.beys[0],
+      this.state.beys[1],
+      this.state.recentCollisions,
+    );
+
+    this.checkMatchConclusion();
+  }
+
+  private integrateBey(bey: BeyState, dt: number): void {
+    if (bey.isStopped) {
+      // 横倒し停止後はその場で静かに減速・完全静止させる
+      bey.vel.x *= 1 - 6.0 * dt;
+      bey.vel.z *= 1 - 6.0 * dt;
+      bey.pos.x += bey.vel.x * dt;
+      bey.pos.z += bey.vel.z * dt;
+      bey.pos.y = getStadiumHeight(Math.hypot(bey.pos.x, bey.pos.z));
+      bey.omega = Math.max(0, bey.omega - 8.0 * dt);
+      bey.spinAngle += bey.omega * bey.spinDir * dt;
+      // 最終静止姿勢（横倒し角 MAX_FALLEN_TILT_RAD）へ滑らかに落ち着かせる
+      const tm = Math.hypot(bey.tilt.x, bey.tilt.z);
+      if (tm > 1e-4 && tm < MAX_FALLEN_TILT_RAD) {
+        const nextTm = Math.min(MAX_FALLEN_TILT_RAD, tm + 1.4 * dt);
+        const s = nextTm / tm;
+        bey.tilt.x *= s;
+        bey.tilt.z *= s;
+      }
+      return;
+    }
+
+    if (bey.isBursted) {
+      bey.vel.x *= 1 - 3.0 * dt;
+      bey.vel.z *= 1 - 3.0 * dt;
+      bey.pos.x += bey.vel.x * dt;
+      bey.pos.z += bey.vel.z * dt;
+      bey.pos.y = getStadiumHeight(Math.hypot(bey.pos.x, bey.pos.z));
+      return;
+    }
+
+    if (bey.isOut) {
+      bey.pos.x += bey.vel.x * dt;
+      bey.pos.z += bey.vel.z * dt;
+      bey.fallVelY -= GRAVITY * dt;
+      bey.pos.y = Math.max(
+        STADIUM_CONFIG.pocketFloorY,
+        bey.pos.y + bey.fallVelY * dt,
+      );
+      bey.vel.x *= 1 - 1.5 * dt;
+      bey.vel.z *= 1 - 1.5 * dt;
+      bey.omega = Math.max(0, bey.omega - 12 * dt);
+      bey.spinAngle += bey.omega * bey.spinDir * dt;
+      return;
+    }
+
+    const r = Math.hypot(bey.pos.x, bey.pos.z);
+    const invR = r > 1e-5 ? 1 / r : 0;
+    const rx = r > 1e-5 ? bey.pos.x * invR : 0;
+    const rz = r > 1e-5 ? bey.pos.z * invR : 0;
+    const tx = -rz * bey.spinDir;
+    const tz = rx * bey.spinDir;
+
+    // 1. すり鉢の傾斜による中心向き重力成分
+    const slope = 2 * STADIUM_CONFIG.bowlK * Math.min(r, STADIUM_CONFIG.bowlRadius);
+    const slopeAccel = (GRAVITY * slope) / (1 + slope * slope);
+    let ax = -rx * slopeAccel;
+    let az = -rz * slopeAccel;
+
+    // 2. 回転＋軸先摩擦＋傾きによる接線推進力（水平なら中央安定、傾くほど外周へ暴れる）
+    const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
+    const spinFactor = Math.min(1, bey.omega / INITIAL_OMEGA);
+
+    const driveStrength = bey.friction * spinFactor * (0.25 + tiltMag * 9.5);
+    ax += tx * driveStrength;
+    az += tz * driveStrength;
+
+    // 歳差傾きによる花びら軌道のうねり（外周と中央を往復して激しい交差衝突を生む）
+    if (tiltMag > 1e-4) {
+      const precessDrive = bey.friction * spinFactor * 9.0;
+      ax += -bey.tilt.z * bey.spinDir * precessDrive;
+      az += bey.tilt.x * bey.spinDir * precessDrive;
+    }
+
+    // 3. 加速レール（エクストリームゾーン）ブースト＆中央切り込み
+    const tangentialVel = bey.vel.x * tx + bey.vel.z * tz;
+    const inRailZone =
+      r >= STADIUM_CONFIG.railInnerRadius &&
+      r <= STADIUM_CONFIG.railOuterRadius &&
+      bey.omega > 14 &&
+      tangentialVel > 2.8;
+
+    bey.onAccelRail = inRailZone;
+    if (inRailZone) {
+      const railBoost = 11.0 * spinFactor * (0.5 + bey.friction);
+      ax += tx * railBoost;
+      az += tz * railBoost;
+      // レールから中央へ一気に切れ込むエクストリームダッシュ
+      ax += -rx * 15.0 * spinFactor;
+      az += -rz * 15.0 * spinFactor;
+    }
+
+    // 4. 減衰（水平な低摩擦コマは中央で安定旋回し、暴れコマは花びら軌道を描く）
+    const speed = Math.hypot(bey.vel.x, bey.vel.z);
+    const linearDrag = 0.34 + bey.friction * 0.24 + (bey.isScraping ? 1.8 : 0);
+    const quadDrag = 0.016 * speed;
+    const totalDrag = linearDrag + quadDrag;
+    ax -= bey.vel.x * totalDrag;
+    az -= bey.vel.z * totalDrag;
+
+    bey.vel.x += ax * dt;
+    bey.vel.z += az * dt;
+
+    const maxSpeed = 26.0;
+    const newSpeed = Math.hypot(bey.vel.x, bey.vel.z);
+    if (newSpeed > maxSpeed) {
+      const scale = maxSpeed / newSpeed;
+      bey.vel.x *= scale;
+      bey.vel.z *= scale;
+    }
+
+    bey.pos.x += bey.vel.x * dt;
+    bey.pos.z += bey.vel.z * dt;
+
+    // 5. 外周壁・オーバーポケット判定
+    const nextR = Math.hypot(bey.pos.x, bey.pos.z);
+    const maxWallR = STADIUM_CONFIG.bowlRadius - bey.radius * 0.65;
+    if (nextR > maxWallR) {
+      const angle = Math.atan2(bey.pos.z, bey.pos.x);
+      const inPocket = isAngleInOverPocket(angle);
+      const radialOutVel =
+        (bey.vel.x * bey.pos.x + bey.vel.z * bey.pos.z) / Math.max(nextR, 1e-5);
+
+      if (inPocket) {
+        if (radialOutVel > 6.2 || nextR >= STADIUM_CONFIG.overRadius) {
+          bey.isOut = true;
+          bey.fallVelY = Math.max(1.2, radialOutVel * 0.35);
+          return;
+        }
+        const nx = bey.pos.x / nextR;
+        const nz = bey.pos.z / nextR;
+        bey.pos.x = nx * maxWallR;
+        bey.pos.z = nz * maxWallR;
+        if (radialOutVel > 0) {
+          bey.vel.x -= (1 + WALL_RESTITUTION * 0.65) * radialOutVel * nx;
+          bey.vel.z -= (1 + WALL_RESTITUTION * 0.65) * radialOutVel * nz;
+        }
+      } else {
+        if (radialOutVel > 19.5 && nextR > STADIUM_CONFIG.overRadius) {
+          bey.isOut = true;
+          bey.fallVelY = 2.5;
+          return;
+        }
+
+        const nx = bey.pos.x / nextR;
+        const nz = bey.pos.z / nextR;
+        bey.pos.x = nx * maxWallR;
+        bey.pos.z = nz * maxWallR;
+
+        if (radialOutVel > 0) {
+          bey.vel.x -= (1 + WALL_RESTITUTION) * radialOutVel * nx;
+          bey.vel.z -= (1 + WALL_RESTITUTION) * radialOutVel * nz;
+          bey.tiltVel.x += nx * radialOutVel * 0.04;
+          bey.tiltVel.z += nz * radialOutVel * 0.04;
+          bey.omega = Math.max(0, bey.omega - radialOutVel * 0.14);
+        }
+      }
+    }
+
+    const finalR = Math.hypot(bey.pos.x, bey.pos.z);
+    bey.pos.y = getStadiumHeight(finalR);
+
+    // 6. 姿勢（傾き）のジャイロ安定・歳差運動拡大・自然な横倒し
+    if (bey.omega <= COLLAPSE_OMEGA) {
+      bey.isCollapsing = true;
+    }
+
+    if (!bey.isCollapsing) {
+      // 通常〜低速域：回転数が高いほどジャイロ復元が効き、衝突で大きく傾いても即死せず立て直す
+      const gyroStability = Math.max(
+        0,
+        (bey.omega - COLLAPSE_OMEGA) / (INITIAL_OMEGA - COLLAPSE_OMEGA),
+      );
+      const restoreK = 5.2 * bey.recovery * (0.35 + 0.65 * gyroStability);
+      const tiltDamp = 2.2 + 2.4 * gyroStability;
+      const precessRate = 4.6 + 2.6 * (1 - gyroStability);
+
+      const tax =
+        -restoreK * bey.tilt.x -
+        tiltDamp * bey.tiltVel.x -
+        precessRate * bey.tiltVel.z * bey.spinDir;
+      const taz =
+        -restoreK * bey.tilt.z -
+        tiltDamp * bey.tiltVel.z +
+        precessRate * bey.tiltVel.x * bey.spinDir;
+
+      bey.tiltVel.x += tax * dt;
+      bey.tiltVel.z += taz * dt;
+      bey.tilt.x += bey.tiltVel.x * dt;
+      bey.tilt.z += bey.tiltVel.z * dt;
+
+      // 低回転帯（omega < 22）に入ったら歳差運動（グルングルン回る首振り）を徐々に育てる
+      if (bey.omega < WOBBLE_START_OMEGA) {
+        const lowRatio =
+          (WOBBLE_START_OMEGA - bey.omega) /
+          (WOBBLE_START_OMEGA - COLLAPSE_OMEGA);
+        const targetWobble = 0.10 + lowRatio * lowRatio * 0.34; // 6° → 25° へ歳差拡大
+        const precessOmega = 9.5 - lowRatio * 3.0;
+        bey.precessPhase += precessOmega * bey.spinDir * dt;
+
+        const targetTx = Math.cos(bey.precessPhase) * targetWobble;
+        const targetTz = Math.sin(bey.precessPhase) * targetWobble;
+        const blend = Math.min(1, dt * (2.6 + lowRatio * 3.2));
+        bey.tilt.x += (targetTx - bey.tilt.x) * blend;
+        bey.tilt.z += (targetTz - bey.tilt.z) * blend;
+      } else {
+        // 高回転時は傾き方向の現在位相を追従しておく
+        const curMag = Math.hypot(bey.tilt.x, bey.tilt.z);
+        if (curMag > 0.02) {
+          bey.precessPhase = Math.atan2(bey.tilt.z, bey.tilt.x);
+        }
+      }
+
+      // 高回転中に衝突で大きく傾いた場合は、外周エッジの床バウンド上限で受け止める（即スピンフィニッシュ防止！）
+      const curTiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
+      if (curTiltMag > MAX_ACTIVE_TILT_RAD) {
+        const nx = bey.tilt.x / curTiltMag;
+        const nz = bey.tilt.z / curTiltMag;
+        bey.tilt.x = nx * MAX_ACTIVE_TILT_RAD;
+        bey.tilt.z = nz * MAX_ACTIVE_TILT_RAD;
+        // 床を叩いて内向きに跳ね返る復元成分＋擦れによるスタミナ削り
+        const outTiltVel = bey.tiltVel.x * nx + bey.tiltVel.z * nz;
+        if (outTiltVel > 0) {
+          bey.tiltVel.x -= 1.45 * outTiltVel * nx;
+          bey.tiltVel.z -= 1.45 * outTiltVel * nz;
+        }
+      }
+
+      const finalTiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
+      bey.isScraping = finalTiltMag >= SCRAPE_TILT_RAD;
+
+      // 7. 角速度 ω（スタミナ）減衰
+      const baseDrain = (1.45 + bey.friction * 0.95) * bey.staminaDrain;
+      const tiltDrain = finalTiltMag * finalTiltMag * 7.2;
+      const scrapeDrain = bey.isScraping ? 6.2 : 0;
+      const railDrain = bey.onAccelRail ? 2.4 : 0;
+      const totalDrain =
+        (baseDrain + tiltDrain + scrapeDrain + railDrain) /
+        Math.max(0.5, bey.inertia);
+
+      bey.omega = Math.max(0, bey.omega - totalDrain * dt);
+      bey.spinAngle += bey.omega * bey.spinDir * dt;
+    } else {
+      // 倒れ込みフェーズ（omega <= 10.5）：
+      // 歳差運動が大きく円錐を描きながら床を擦って急減速し、最終的に完全に横倒しになって停止する
+      const collapseProgress = Math.max(
+        0,
+        Math.min(1, 1 - bey.omega / COLLAPSE_OMEGA),
+      );
+      // 回転が落ちるにつれて首振りが重く大きくなる（25° → 78°）
+      const targetTilt =
+        0.44 + Math.pow(collapseProgress, 1.15) * (MAX_FALLEN_TILT_RAD - 0.44);
+      const precessSpeed = Math.max(1.2, 6.8 * (1 - collapseProgress * 0.78));
+      bey.precessPhase += precessSpeed * bey.spinDir * dt;
+
+      const targetTx = Math.cos(bey.precessPhase) * targetTilt;
+      const targetTz = Math.sin(bey.precessPhase) * targetTilt;
+      const followRate = Math.min(1, dt * (5.0 + collapseProgress * 4.0));
+      bey.tilt.x += (targetTx - bey.tilt.x) * followRate;
+      bey.tilt.z += (targetTz - bey.tilt.z) * followRate;
+      bey.tiltVel.x *= 1 - 6.0 * dt;
+      bey.tiltVel.z *= 1 - 6.0 * dt;
+
+      // 倒れ込み中は床を擦って移動速度も急減速しつつ小さくガタつく
+      bey.vel.x *= 1 - (2.4 + collapseProgress * 3.5) * dt;
+      bey.vel.z *= 1 - (2.4 + collapseProgress * 3.5) * dt;
+      bey.isScraping = true;
+
+      // 約 1.5〜2.5 秒かけてしっかり歳差拡大→横倒しを見せる減衰カーブ
+      const collapseDrain =
+        (3.0 + collapseProgress * 2.8) / Math.max(0.6, bey.inertia);
+      bey.omega = Math.max(0, bey.omega - collapseDrain * dt);
+      bey.spinAngle += bey.omega * bey.spinDir * dt;
+
+      const fallenMag = Math.hypot(bey.tilt.x, bey.tilt.z);
+      if (bey.omega <= STOP_OMEGA && fallenMag >= FALLEN_TILT_RAD) {
+        bey.omega = 0;
+        bey.isStopped = true;
+      }
+    }
+  }
+
+  private checkMatchConclusion(): void {
+    if (this.state.phase !== 'running' || this.pendingFinishTimer >= 0) return;
+
+    const [player, cpu] = this.state.beys;
+    const playerDown = player.isOut || player.isStopped || player.isBursted;
+    const cpuDown = cpu.isOut || cpu.isStopped || cpu.isBursted;
+
+    if (!playerDown && !cpuDown) return;
+
+    // 決着確定後、倒れ込み・場外・バーストの余韻を見せてから結果オーバーレイを出す
+    this.pendingFinishTimer = FINISH_OVERLAY_DELAY_SEC;
+  }
+
+  private finalizeMatchResult(): void {
+    const [player, cpu] = this.state.beys;
+    const playerDown = player.isOut || player.isStopped || player.isBursted;
+    const cpuDown = cpu.isOut || cpu.isStopped || cpu.isBursted;
+
+    this.state.phase = 'finished';
+
+    if (playerDown && cpuDown) {
+      this.state.result = { winner: 'draw', finishType: 'draw' };
+      return;
+    }
+
+    if (cpuDown) {
+      this.state.result = {
+        winner: 'player',
+        finishType: cpu.isBursted ? 'burst' : cpu.isOut ? 'over' : 'spin',
+      };
+      return;
+    }
+
+    this.state.result = {
+      winner: 'cpu',
+      finishType: player.isBursted ? 'burst' : player.isOut ? 'over' : 'spin',
+    };
+  }
+}

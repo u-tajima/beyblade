@@ -1,0 +1,573 @@
+import type {
+  BeyId,
+  BeyState,
+  CollisionEvent,
+  MicroCameraFocus,
+  MicroContactKind,
+  MicroPhase,
+  PolarProfile,
+  Vec2,
+  Vec3,
+} from './types';
+
+/** 衝突スローの通常タイムスケール（DESIGN.md 5.2 / AGENTS.md 3.1） */
+export const MICRO_SLOW_TIME_SCALE = 0.15;
+/** 移行トリガー距離倍率: (R1 + R2) * 1.22（DESIGN.md 5.2 準拠・空振りスロー防止） */
+const TRIGGER_DIST_FACTOR = 1.22;
+/** 移行トリガーに必要な相対接近速度の閾値 */
+const TRIGGER_APPROACH_SPEED = 1.5;
+/** スロー接近中に離れてしまった場合のキャンセル倍率 */
+const CANCEL_DIST_FACTOR = 1.48;
+/** 連続スローを防ぐクールダウン（物理秒） */
+const MICRO_COOLDOWN_SEC = 0.72;
+/** 60fps基準の1フレーム時間（ヒットストップ実時間換算） */
+const DISPLAY_FRAME_SEC = 1 / 60;
+/** 高低差ありと判定する MidPart.heightOffset 差の閾値 */
+const HEIGHT_DIFF_THRESHOLD = 0.15;
+
+export interface PolarSample {
+  radius: number;
+  slopeAngle: number;
+  /** プロファイル平均半径に対する突起量（刃の突き出し量） */
+  protrusion: number;
+}
+
+interface PendingImpactWriteback {
+  newVelA: Vec2;
+  newVelB: Vec2;
+  deltaOmegaA: number;
+  deltaOmegaB: number;
+  deltaTiltVelA: Vec2;
+  deltaTiltVelB: Vec2;
+  burstDamageA: number;
+  burstDamageB: number;
+  separationA: Vec2;
+  separationB: Vec2;
+  event: CollisionEvent;
+}
+
+/**
+ * 極座標プロファイルから指定ローカル角（ラジアン）の半径・刃傾斜角・突起量を補間サンプリング
+ */
+export function samplePolarProfile(
+  profile: PolarProfile,
+  localAngleRad: number,
+  meanRadius: number,
+): PolarSample {
+  const n = profile.radius.length;
+  if (n === 0) {
+    return { radius: meanRadius, slopeAngle: 0, protrusion: 0 };
+  }
+
+  const twoPi = Math.PI * 2;
+  const wrapped = ((localAngleRad % twoPi) + twoPi) % twoPi;
+  const exactIdx = (wrapped / twoPi) * n;
+  const i0 = Math.floor(exactIdx) % n;
+  const i1 = (i0 + 1) % n;
+  const frac = exactIdx - Math.floor(exactIdx);
+
+  const radius = profile.radius[i0] * (1 - frac) + profile.radius[i1] * frac;
+  const slopeAngle =
+    profile.slopeAngle[i0] * (1 - frac) + profile.slopeAngle[i1] * frac;
+  const protrusion = Math.max(0, radius - meanRadius);
+
+  return { radius, slopeAngle, protrusion };
+}
+
+/**
+ * 2体の接触点における極座標プロファイル＆高低差演算を実行し、
+ * マクロ物理へ書き戻す結果を算出する純粋関数
+ */
+function computeMicroImpact(
+  a: BeyState,
+  b: BeyState,
+  elapsed: number,
+): PendingImpactWriteback {
+  const dx = b.pos.x - a.pos.x;
+  const dz = b.pos.z - a.pos.z;
+  const dist = Math.max(1e-5, Math.hypot(dx, dz));
+  const nx = dx / dist;
+  const nz = dz / dist;
+  const tx = -nz;
+  const tz = nx;
+
+  // 衝突方向（ワールド角度）から各コマの回転角を引いてローカル接触角を算出
+  const worldAngleAtoB = Math.atan2(nz, nx);
+  const worldAngleBtoA = worldAngleAtoB + Math.PI;
+  const localAngleA = worldAngleAtoB - a.spinAngle * a.spinDir;
+  const localAngleB = worldAngleBtoA - b.spinAngle * b.spinDir;
+
+  const sampleA = samplePolarProfile(a.profile, localAngleA, a.radius);
+  const sampleB = samplePolarProfile(b.profile, localAngleB, b.radius);
+
+  // 刃の噛み合い度合い（両者の突起量＋相対回転速度から 0〜1 を算出）
+  const protrusionSum = sampleA.protrusion + sampleB.protrusion;
+  const maxExpectedProtrusion = 0.24;
+  const rawEngagement = Math.min(1, protrusionSum / maxExpectedProtrusion);
+  const spinSum = a.omega + b.omega;
+  const spinFactor = Math.min(1, spinSum / 110);
+  const bladeEngagement = Math.min(1, rawEngagement * 0.78 + spinFactor * 0.22);
+
+  // 高低差判定（MidPart.heightOffset 差）
+  const heightDiff = a.heightOffset - b.heightOffset;
+  let kind: MicroContactKind = 'clash';
+  let attackerId: BeyId | null = null;
+  let upperSide: 'a' | 'b' | null = null;
+  let smashSide: 'a' | 'b' | null = null;
+
+  if (Math.abs(heightDiff) >= HEIGHT_DIFF_THRESHOLD) {
+    // 低い側が潜り込みアッパー、高い側が上からのスマッシュ
+    const lowIsA = heightDiff < 0;
+    const lowSample = lowIsA ? sampleA : sampleB;
+    const highSample = lowIsA ? sampleB : sampleA;
+
+    // 低い側のアッパー刃（+slopeAngle）と高い側のスマッシュ刃（-slopeAngle）の強さを比較
+    const upperScore = Math.max(0, lowSample.slopeAngle) + lowSample.protrusion * 3.0 + 0.15;
+    const smashScore = Math.max(0, -highSample.slopeAngle) + highSample.protrusion * 3.0 + 0.12;
+
+    if (upperScore >= smashScore) {
+      kind = 'upper';
+      upperSide = lowIsA ? 'a' : 'b';
+      attackerId = lowIsA ? a.id : b.id;
+    } else {
+      kind = 'smash';
+      smashSide = lowIsA ? 'b' : 'a';
+      attackerId = lowIsA ? b.id : a.id;
+    }
+  }
+
+  // 反発係数の算出（刃の噛み合い条件を満たせば 1.0 超えのアニメ的反発を許可: AGENTS.md 3.3）
+  let restitution = 0.88 + bladeEngagement * 0.42;
+  if (kind === 'clash' && bladeEngagement > 0.45) {
+    // 正面からの刃噛み合いクラッシュは超反発（最大 1.42）
+    restitution = Math.min(1.42, 1.06 + bladeEngagement * 0.36);
+  } else if (kind === 'upper') {
+    restitution = Math.min(1.32, 0.98 + bladeEngagement * 0.34);
+  } else if (kind === 'smash') {
+    // スマッシュはやや吹き飛ばし控えめでスタミナ削り特化
+    restitution = Math.min(1.12, 0.86 + bladeEngagement * 0.24);
+  }
+
+  // めり込み補正量（極座標上の実効接触半径基準）
+  const contactDist = sampleA.radius + sampleB.radius;
+  const overlap = Math.max(0, contactDist - dist);
+  const invMassA = 1 / a.mass;
+  const invMassB = 1 / b.mass;
+  const totalInvMass = invMassA + invMassB;
+
+  const separationA: Vec2 = {
+    x: -nx * overlap * (invMassA / totalInvMass),
+    z: -nz * overlap * (invMassA / totalInvMass),
+  };
+  const separationB: Vec2 = {
+    x: nx * overlap * (invMassB / totalInvMass),
+    z: nz * overlap * (invMassB / totalInvMass),
+  };
+
+  // 相対速度の法線成分
+  const rvx = b.vel.x - a.vel.x;
+  const rvz = b.vel.z - a.vel.z;
+  const velAlongNormal = Math.min(-0.8, rvx * nx + rvz * nz);
+
+  // 刃の噛み合いと回転エネルギーによる吹き飛ばしブースト
+  const bladeKick = (0.042 + bladeEngagement * 0.058) * spinSum;
+  const impulseMag =
+    (-(1 + restitution) * velAlongNormal + bladeKick) / totalInvMass;
+
+  // 回転方向の擦れによる接線方向の弾き
+  const spinTangentialKick =
+    (a.omega * a.spinDir + b.omega * b.spinDir) * (0.015 + bladeEngagement * 0.016);
+
+  const newVelA: Vec2 = {
+    x: a.vel.x - impulseMag * invMassA * nx - tx * spinTangentialKick * invMassA,
+    z: a.vel.z - impulseMag * invMassA * nz - tz * spinTangentialKick * invMassA,
+  };
+  const newVelB: Vec2 = {
+    x: b.vel.x + impulseMag * invMassB * nx + tx * spinTangentialKick * invMassB,
+    z: b.vel.z + impulseMag * invMassB * nz + tz * spinTangentialKick * invMassB,
+  };
+
+  // 衝突強度（0.3〜1.8）
+  const intensity = Math.min(
+    1.8,
+    Math.abs(velAlongNormal) * 0.12 + bladeEngagement * 0.65 + 0.25,
+  );
+
+  // 高低差＆刃傾斜角に応じた「角速度増減」「傾きダメージ」「バーストダメージ」
+  let deltaOmegaA = -intensity * 1.9;
+  let deltaOmegaB = -intensity * 1.9;
+  let tiltMagA = intensity * 0.45;
+  let tiltMagB = intensity * 0.45;
+  let burstDamageA = intensity * (6.5 + bladeEngagement * 7.5);
+  let burstDamageB = intensity * (6.5 + bladeEngagement * 7.5);
+
+  if (kind === 'clash') {
+    // 正面衝突：双方に強い衝撃と中〜大バースト蓄積
+    burstDamageA *= 1.25;
+    burstDamageB *= 1.25;
+    tiltMagA *= 1.1;
+    tiltMagB *= 1.1;
+  } else if (kind === 'upper' && upperSide) {
+    // 低い側 → 高い側への潜り込み：高い側へ傾きダメージ＆バースト蓄積大！
+    const upperBonus = 1.0 + Math.max(0, upperSide === 'a' ? sampleA.slopeAngle : sampleB.slopeAngle) * 1.4;
+    if (upperSide === 'a') {
+      tiltMagB *= 2.0 * upperBonus;
+      burstDamageB *= 2.1 * upperBonus;
+      burstDamageA *= 0.55;
+      tiltMagA *= 0.65;
+    } else {
+      tiltMagA *= 2.0 * upperBonus;
+      burstDamageA *= 2.1 * upperBonus;
+      burstDamageB *= 0.55;
+      tiltMagB *= 0.65;
+    }
+  } else if (kind === 'smash' && smashSide) {
+    // 高い側 → 低い側への上からのスマッシュ：低い側のスタミナ（ω）を直接大きく削る！
+    const smashBonus = 1.0 + Math.max(0, -(smashSide === 'a' ? sampleA.slopeAngle : sampleB.slopeAngle)) * 1.4;
+    if (smashSide === 'a') {
+      deltaOmegaB -= (3.8 + intensity * 3.6) * smashBonus;
+      tiltMagB *= 1.45;
+      burstDamageB *= 1.25;
+      deltaOmegaA *= 0.6;
+    } else {
+      deltaOmegaA -= (3.8 + intensity * 3.6) * smashBonus;
+      tiltMagA *= 1.45;
+      burstDamageA *= 1.25;
+      deltaOmegaB *= 0.6;
+    }
+  }
+
+  const deltaTiltVelA: Vec2 = { x: -nx * tiltMagA, z: -nz * tiltMagA };
+  const deltaTiltVelB: Vec2 = { x: nx * tiltMagB, z: nz * tiltMagB };
+
+  // ヒットストップ（噛み合いが大きいほど 3〜5 フレーム停止: DESIGN.md 5.2）
+  const hitstopFrames =
+    bladeEngagement >= 0.68
+      ? 5
+      : bladeEngagement >= 0.42
+        ? 4
+        : bladeEngagement >= 0.22
+          ? 3
+          : 2;
+
+  const midPos: Vec3 = {
+    x: (a.pos.x + b.pos.x) * 0.5,
+    y: (a.pos.y + b.pos.y) * 0.5 + 0.36,
+    z: (a.pos.z + b.pos.z) * 0.5,
+  };
+
+  return {
+    newVelA,
+    newVelB,
+    deltaOmegaA,
+    deltaOmegaB,
+    deltaTiltVelA,
+    deltaTiltVelB,
+    burstDamageA,
+    burstDamageB,
+    separationA,
+    separationB,
+    event: {
+      pos: midPos,
+      intensity,
+      timestamp: elapsed,
+      kind,
+      bladeEngagement,
+      restitution,
+      hitstopFrames,
+      attackerId,
+    },
+  };
+}
+
+/**
+ * 算出済みのミクロ接触結果をマクロ物理状態（BeyState）へ書き戻す
+ */
+function applyMicroWriteback(
+  a: BeyState,
+  b: BeyState,
+  wb: PendingImpactWriteback,
+): void {
+  a.pos.x += wb.separationA.x;
+  a.pos.z += wb.separationA.z;
+  b.pos.x += wb.separationB.x;
+  b.pos.z += wb.separationB.z;
+
+  a.vel.x = wb.newVelA.x;
+  a.vel.z = wb.newVelA.z;
+  b.vel.x = wb.newVelB.x;
+  b.vel.z = wb.newVelB.z;
+
+  a.omega = Math.max(a.isCollapsing ? 0 : 4.5, a.omega + wb.deltaOmegaA);
+  b.omega = Math.max(b.isCollapsing ? 0 : 4.5, b.omega + wb.deltaOmegaB);
+
+  a.tiltVel.x += wb.deltaTiltVelA.x;
+  a.tiltVel.z += wb.deltaTiltVelA.z;
+  b.tiltVel.x += wb.deltaTiltVelB.x;
+  b.tiltVel.z += wb.deltaTiltVelB.z;
+
+  a.burstDamage = Math.min(a.burstResistance, a.burstDamage + wb.burstDamageA);
+  b.burstDamage = Math.min(b.burstResistance, b.burstDamage + wb.burstDamageB);
+
+  if (a.burstDamage >= a.burstResistance) {
+    a.isBursted = true;
+    a.omega = 0;
+  }
+  if (b.burstDamage >= b.burstResistance) {
+    b.isBursted = true;
+    b.omega = 0;
+  }
+}
+
+export class MicroEngine {
+  private phase: MicroPhase = 'idle';
+  private phaseTimerRealSec = 0;
+  private hitstopDurationSec = 0;
+  private cooldownPhysicsSec = 0;
+  private pendingWriteback: PendingImpactWriteback | null = null;
+
+  private focusPoint: Vec3 = { x: 0, y: 0.4, z: 0 };
+  private axisDir: Vec2 = { x: 1, z: 0 };
+  private zoomWeight = 0;
+  private shakeIntensity = 0;
+  private lastKind: MicroContactKind | null = null;
+  private sinceImpactSec = 99;
+
+  public reset(): void {
+    this.phase = 'idle';
+    this.phaseTimerRealSec = 0;
+    this.hitstopDurationSec = 0;
+    this.cooldownPhysicsSec = 0;
+    this.pendingWriteback = null;
+    this.focusPoint = { x: 0, y: 0.4, z: 0 };
+    this.axisDir = { x: 1, z: 0 };
+    this.zoomWeight = 0;
+    this.shakeIntensity = 0;
+    this.lastKind = null;
+    this.sinceImpactSec = 99;
+  }
+
+  public getTimeScale(): number {
+    if (this.phase === 'hitstop') return 0;
+    if (this.phase === 'approach') return MICRO_SLOW_TIME_SCALE;
+    if (this.phase === 'followthrough') {
+      const t = Math.min(1, this.phaseTimerRealSec / 0.28);
+      return MICRO_SLOW_TIME_SCALE + (1 - MICRO_SLOW_TIME_SCALE) * (t * t);
+    }
+    return 1.0;
+  }
+
+  public getCameraFocus(): MicroCameraFocus {
+    return {
+      active: this.phase !== 'idle',
+      phase: this.phase,
+      focusPoint: { ...this.focusPoint },
+      axisDir: { ...this.axisDir },
+      timeScale: this.getTimeScale(),
+      zoomWeight: this.zoomWeight,
+      shakeIntensity: this.shakeIntensity,
+      lastKind: this.lastKind,
+      sinceImpactSec: this.sinceImpactSec,
+    };
+  }
+
+  /**
+   * 描画フレームごとの実時間進行（ヒットストップ解除・スロー余韻・ズーム/シェイク減衰）
+   */
+  public tickRealTime(
+    rawDt: number,
+    a: BeyState,
+    b: BeyState,
+    outCollisions: CollisionEvent[],
+  ): void {
+    this.sinceImpactSec += rawDt;
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - rawDt * 3.8);
+
+    // どちらかが場外・停止・バーストしたらスローを終了
+    if (
+      (a.isOut || b.isOut || a.isStopped || b.isStopped || a.isBursted || b.isBursted) &&
+      this.phase !== 'idle' &&
+      this.phase !== 'followthrough'
+    ) {
+      if (this.pendingWriteback) {
+        applyMicroWriteback(a, b, this.pendingWriteback);
+        outCollisions.push(this.pendingWriteback.event);
+        this.pendingWriteback = null;
+      }
+      this.phase = 'followthrough';
+      this.phaseTimerRealSec = 0;
+    }
+
+    if (this.phase === 'approach') {
+      this.phaseTimerRealSec += rawDt;
+      this.updateFocusFromBeys(a, b);
+      this.zoomWeight = Math.min(1, this.zoomWeight + rawDt * 5.2);
+
+      // 安全弁: スロー接近が長引きすぎたら通常へ戻す
+      if (this.phaseTimerRealSec > 0.6) {
+        this.phase = 'idle';
+        this.phaseTimerRealSec = 0;
+        this.cooldownPhysicsSec = 0.25;
+      }
+    } else if (this.phase === 'hitstop') {
+      this.phaseTimerRealSec += rawDt;
+      this.zoomWeight = Math.min(1, this.zoomWeight + rawDt * 6.0);
+
+      if (this.phaseTimerRealSec >= this.hitstopDurationSec) {
+        if (this.pendingWriteback) {
+          applyMicroWriteback(a, b, this.pendingWriteback);
+          outCollisions.push(this.pendingWriteback.event);
+          this.shakeIntensity = Math.min(
+            1,
+            0.35 + this.pendingWriteback.event.intensity * 0.45,
+          );
+          this.lastKind = this.pendingWriteback.event.kind;
+          this.sinceImpactSec = 0;
+          this.pendingWriteback = null;
+        }
+        this.phase = 'followthrough';
+        this.phaseTimerRealSec = 0;
+      }
+    } else if (this.phase === 'followthrough') {
+      this.phaseTimerRealSec += rawDt;
+      this.updateFocusFromBeys(a, b);
+      const t = Math.min(1, this.phaseTimerRealSec / 0.34);
+      this.zoomWeight = Math.max(0, 1 - t);
+
+      if (this.phaseTimerRealSec >= 0.34) {
+        this.phase = 'idle';
+        this.phaseTimerRealSec = 0;
+        this.zoomWeight = 0;
+        this.cooldownPhysicsSec = MICRO_COOLDOWN_SEC;
+      }
+    } else {
+      this.zoomWeight = Math.max(0, this.zoomWeight - rawDt * 4.5);
+    }
+  }
+
+  /**
+   * 固定物理ステップ（1/120s）ごとの移行トリガーおよび極座標接触判定
+   */
+  // 衝突で即スピンアウトしないよう、倒れ込み中のコマへの直接衝突ではスローに入らない
+  public stepPhysics(
+    dt: number,
+    elapsed: number,
+    a: BeyState,
+    b: BeyState,
+    outCollisions: CollisionEvent[],
+  ): void {
+    if (this.cooldownPhysicsSec > 0) {
+      this.cooldownPhysicsSec = Math.max(0, this.cooldownPhysicsSec - dt);
+    }
+
+    if (
+      a.isOut ||
+      b.isOut ||
+      a.isStopped ||
+      b.isStopped ||
+      a.isBursted ||
+      b.isBursted
+    ) {
+      return;
+    }
+
+    if (this.phase === 'hitstop') {
+      return;
+    }
+
+    const dx = b.pos.x - a.pos.x;
+    const dz = b.pos.z - a.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 1e-6) return;
+
+    const nx = dx / dist;
+    const nz = dz / dist;
+    const rvx = b.vel.x - a.vel.x;
+    const rvz = b.vel.z - a.vel.z;
+    // 正の値が「接近速度」
+    const approachSpeed = -(rvx * nx + rvz * nz);
+
+    const baseSumR = a.radius + b.radius;
+    const triggerDist = baseSumR * TRIGGER_DIST_FACTOR;
+
+    // 1. 通常状態 → スロー接近移行トリガー判定（倒れ込み中はスロー移行しない）
+    if (this.phase === 'idle') {
+      if (
+        !a.isCollapsing &&
+        !b.isCollapsing &&
+        this.cooldownPhysicsSec <= 0 &&
+        dist <= triggerDist &&
+        approachSpeed >= TRIGGER_APPROACH_SPEED
+      ) {
+        this.phase = 'approach';
+        this.phaseTimerRealSec = 0;
+        this.updateFocusFromBeys(a, b);
+      }
+    }
+
+    // 2. 極座標プロファイルに基づく実効接触距離の算出
+    const worldAngleAtoB = Math.atan2(nz, nx);
+    const sampleA = samplePolarProfile(
+      a.profile,
+      worldAngleAtoB - a.spinAngle * a.spinDir,
+      a.radius,
+    );
+    const sampleB = samplePolarProfile(
+      b.profile,
+      worldAngleAtoB + Math.PI - b.spinAngle * b.spinDir,
+      b.radius,
+    );
+    const effectiveContactDist = sampleA.radius + sampleB.radius;
+
+    // 3. スロー接近中
+    if (this.phase === 'approach') {
+      this.updateFocusFromBeys(a, b);
+
+      // すれ違って距離が開いたらスローをキャンセル
+      if (dist > baseSumR * CANCEL_DIST_FACTOR && approachSpeed < 0) {
+        this.phase = 'idle';
+        this.phaseTimerRealSec = 0;
+        return;
+      }
+
+      // 実効外周に接触した瞬間 → ミクロ演算してヒットストップへ！
+      if (dist <= effectiveContactDist) {
+        const wb = computeMicroImpact(a, b, elapsed);
+        this.pendingWriteback = wb;
+        this.hitstopDurationSec = wb.event.hitstopFrames * DISPLAY_FRAME_SEC;
+        this.phase = 'hitstop';
+        this.phaseTimerRealSec = 0;
+        this.focusPoint = { ...wb.event.pos };
+        return;
+      }
+      return;
+    }
+
+    // 4. クールダウン中・余韻中の接触はスローなしで極座標ミクロ衝突を即時適用（めり込み防止）
+    if (dist <= effectiveContactDist && approachSpeed > -0.2) {
+      const wb = computeMicroImpact(a, b, elapsed);
+      applyMicroWriteback(a, b, wb);
+      outCollisions.push(wb.event);
+      this.shakeIntensity = Math.max(
+        this.shakeIntensity,
+        Math.min(0.65, wb.event.intensity * 0.35),
+      );
+      this.lastKind = wb.event.kind;
+      this.sinceImpactSec = 0;
+    }
+  }
+
+  private updateFocusFromBeys(a: BeyState, b: BeyState): void {
+    this.focusPoint = {
+      x: (a.pos.x + b.pos.x) * 0.5,
+      y: (a.pos.y + b.pos.y) * 0.5 + 0.32,
+      z: (a.pos.z + b.pos.z) * 0.5,
+    };
+    const dx = b.pos.x - a.pos.x;
+    const dz = b.pos.z - a.pos.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      this.axisDir = { x: dx / len, z: dz / len };
+    }
+  }
+}

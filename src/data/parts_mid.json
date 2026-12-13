@@ -1,0 +1,26 @@
+[
+  {
+    "id": "mid_low_spring",
+    "name": "Low Recoil Frame",
+    "modelPath": "models/mid_low_spring.glb",
+    "heightOffset": 0.8,
+    "burstResistance": 92,
+    "gimmickId": "recoil_spring"
+  },
+  {
+    "id": "mid_std_ring",
+    "name": "Aero Free Ring",
+    "modelPath": "models/mid_std_ring.glb",
+    "heightOffset": 1.0,
+    "burstResistance": 100,
+    "gimmickId": "free_ring"
+  },
+  {
+    "id": "mid_high_wing",
+    "name": "High Wing Core",
+    "modelPath": "models/mid_high_wing.glb",
+    "heightOffset": 1.2,
+    "burstResistance": 108,
+    "gimmickId": "wing_deploy"
+  }
+]
