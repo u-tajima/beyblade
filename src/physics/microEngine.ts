@@ -1,3 +1,7 @@
+import {
+  computeEffectiveModifiers,
+  consumeRecoilTrigger,
+} from './gimmickSystem';
 import type {
   BeyId,
   BeyState,
@@ -97,11 +101,20 @@ function computeMicroImpact(
   const localAngleA = worldAngleAtoB - a.spinAngle * a.spinDir;
   const localAngleB = worldAngleBtoA - b.spinAngle * b.spinDir;
 
+  const modA = computeEffectiveModifiers(a);
+  const modB = computeEffectiveModifiers(b);
+
   const sampleA = samplePolarProfile(a.profile, localAngleA, a.radius);
   const sampleB = samplePolarProfile(b.profile, localAngleB, b.radius);
 
+  // ウイング展開（wing_deploy）のリーチ拡大を極座標半径へ反映
+  const effRadiusA = sampleA.radius + modA.radiusBonus;
+  const effRadiusB = sampleB.radius + modB.radiusBonus;
+  const effProtrusionA = sampleA.protrusion + modA.radiusBonus;
+  const effProtrusionB = sampleB.protrusion + modB.radiusBonus;
+
   // 刃の噛み合い度合い（両者の突起量＋相対回転速度から 0〜1 を算出）
-  const protrusionSum = sampleA.protrusion + sampleB.protrusion;
+  const protrusionSum = effProtrusionA + effProtrusionB;
   const maxExpectedProtrusion = 0.24;
   const rawEngagement = Math.min(1, protrusionSum / maxExpectedProtrusion);
   const spinSum = a.omega + b.omega;
@@ -148,11 +161,34 @@ function computeMicroImpact(
     restitution = Math.min(1.12, 0.86 + bladeEngagement * 0.24);
   }
 
-  // めり込み補正量（極座標上の実効接触半径基準）
-  const contactDist = sampleA.radius + sampleB.radius;
+  // リコイル・スプリングのカウンター判定（相手衝撃を反転・増幅して跳ね返す）
+  let recoilCounteredBy: BeyId | null = null;
+  let recoilMultiplierA = 1.0;
+  let recoilMultiplierB = 1.0;
+  let recoilExtraBurstOnA = 0;
+  let recoilExtraBurstOnB = 0;
+
+  if (modA.recoilActive && !modB.recoilActive) {
+    recoilCounteredBy = a.id;
+    const boost = modA.recoilJust ? 1.55 : 1.25;
+    restitution = Math.min(1.65, restitution * boost);
+    recoilMultiplierA = 0.45; // 自分は踏みとどまり
+    recoilMultiplierB = boost; // 相手を大きく跳ね返す
+    recoilExtraBurstOnB = modA.recoilJust ? 28 : 14;
+  } else if (modB.recoilActive && !modA.recoilActive) {
+    recoilCounteredBy = b.id;
+    const boost = modB.recoilJust ? 1.55 : 1.25;
+    restitution = Math.min(1.65, restitution * boost);
+    recoilMultiplierB = 0.45;
+    recoilMultiplierA = boost;
+    recoilExtraBurstOnA = modB.recoilJust ? 28 : 14;
+  }
+
+  // めり込み補正量（極座標上の実効接触半径基準・質量倍率反映）
+  const contactDist = effRadiusA + effRadiusB;
   const overlap = Math.max(0, contactDist - dist);
-  const invMassA = 1 / a.mass;
-  const invMassB = 1 / b.mass;
+  const invMassA = 1 / (a.mass * modA.massMultiplier);
+  const invMassB = 1 / (b.mass * modB.massMultiplier);
   const totalInvMass = invMassA + invMassB;
 
   const separationA: Vec2 = {
@@ -179,12 +215,24 @@ function computeMicroImpact(
     (a.omega * a.spinDir + b.omega * b.spinDir) * (0.015 + bladeEngagement * 0.016);
 
   const newVelA: Vec2 = {
-    x: a.vel.x - impulseMag * invMassA * nx - tx * spinTangentialKick * invMassA,
-    z: a.vel.z - impulseMag * invMassA * nz - tz * spinTangentialKick * invMassA,
+    x:
+      a.vel.x -
+      impulseMag * invMassA * recoilMultiplierA * nx -
+      tx * spinTangentialKick * invMassA,
+    z:
+      a.vel.z -
+      impulseMag * invMassA * recoilMultiplierA * nz -
+      tz * spinTangentialKick * invMassA,
   };
   const newVelB: Vec2 = {
-    x: b.vel.x + impulseMag * invMassB * nx + tx * spinTangentialKick * invMassB,
-    z: b.vel.z + impulseMag * invMassB * nz + tz * spinTangentialKick * invMassB,
+    x:
+      b.vel.x +
+      impulseMag * invMassB * recoilMultiplierB * nx +
+      tx * spinTangentialKick * invMassB,
+    z:
+      b.vel.z +
+      impulseMag * invMassB * recoilMultiplierB * nz +
+      tz * spinTangentialKick * invMassB,
   };
 
   // 衝突強度（0.3〜1.8）
@@ -237,18 +285,24 @@ function computeMicroImpact(
     }
   }
 
+  // ギミック軽減・カウンター追加バーストを反映
+  burstDamageA = (burstDamageA + recoilExtraBurstOnA) * modA.incomingBurstMultiplier;
+  burstDamageB = (burstDamageB + recoilExtraBurstOnB) * modB.incomingBurstMultiplier;
+
   const deltaTiltVelA: Vec2 = { x: -nx * tiltMagA, z: -nz * tiltMagA };
   const deltaTiltVelB: Vec2 = { x: nx * tiltMagB, z: nz * tiltMagB };
 
-  // ヒットストップ（噛み合いが大きいほど 3〜5 フレーム停止: DESIGN.md 5.2）
+  // ヒットストップ（噛み合いが大きい・リコイル炸裂ほど 3〜5 フレーム停止: DESIGN.md 5.2）
   const hitstopFrames =
-    bladeEngagement >= 0.68
+    recoilCounteredBy !== null
       ? 5
-      : bladeEngagement >= 0.42
-        ? 4
-        : bladeEngagement >= 0.22
-          ? 3
-          : 2;
+      : bladeEngagement >= 0.68
+        ? 5
+        : bladeEngagement >= 0.42
+          ? 4
+          : bladeEngagement >= 0.22
+            ? 3
+            : 2;
 
   const midPos: Vec3 = {
     x: (a.pos.x + b.pos.x) * 0.5,
@@ -269,13 +323,14 @@ function computeMicroImpact(
     separationB,
     event: {
       pos: midPos,
-      intensity,
+      intensity: recoilCounteredBy !== null ? Math.min(2.0, intensity * 1.35) : intensity,
       timestamp: elapsed,
       kind,
       bladeEngagement,
       restitution,
       hitstopFrames,
       attackerId,
+      recoilCounteredBy,
     },
   };
 }
@@ -308,6 +363,12 @@ function applyMicroWriteback(
 
   a.burstDamage = Math.min(a.burstResistance, a.burstDamage + wb.burstDamageA);
   b.burstDamage = Math.min(b.burstResistance, b.burstDamage + wb.burstDamageB);
+
+  if (wb.event.recoilCounteredBy === a.id) {
+    consumeRecoilTrigger(a);
+  } else if (wb.event.recoilCounteredBy === b.id) {
+    consumeRecoilTrigger(b);
+  }
 
   if (a.burstDamage >= a.burstResistance) {
     a.isBursted = true;
@@ -505,8 +566,10 @@ export class MicroEngine {
       }
     }
 
-    // 2. 極座標プロファイルに基づく実効接触距離の算出
+    // 2. 極座標プロファイルに基づく実効接触距離の算出（ウイング展開ボーナス含む）
     const worldAngleAtoB = Math.atan2(nz, nx);
+    const modA = computeEffectiveModifiers(a);
+    const modB = computeEffectiveModifiers(b);
     const sampleA = samplePolarProfile(
       a.profile,
       worldAngleAtoB - a.spinAngle * a.spinDir,
@@ -517,7 +580,8 @@ export class MicroEngine {
       worldAngleAtoB + Math.PI - b.spinAngle * b.spinDir,
       b.radius,
     );
-    const effectiveContactDist = sampleA.radius + sampleB.radius;
+    const effectiveContactDist =
+      sampleA.radius + modA.radiusBonus + sampleB.radius + modB.radiusBonus;
 
     // 3. スロー接近中
     if (this.phase === 'approach') {

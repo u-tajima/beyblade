@@ -11,9 +11,9 @@ body {
   width: 100%;
   height: 100dvh;
   overflow: hidden;
-  background-color: #0a0f1c;
+  background-color: #070c18;
   color: #f8fafc;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', sans-serif;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
@@ -35,6 +35,248 @@ body {
   z-index: 0;
 }
 
+/* ============================================================
+   Customize Overlay（動画1準拠：サイバーHUD＋3層分解ビュー）
+   ============================================================ */
+.customize-root {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  padding-left: calc(14px + env(safe-area-inset-left));
+  padding-right: calc(14px + env(safe-area-inset-right));
+}
+
+.cyber-corners {
+  position: fixed;
+  inset: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom)) 8px;
+  pointer-events: none;
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 16px;
+  box-shadow: inset 0 0 28px rgba(14, 165, 233, 0.08);
+}
+
+.custom-top {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  background: linear-gradient(180deg, rgba(10, 22, 42, 0.84), rgba(10, 18, 34, 0.72));
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.custom-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.custom-badge {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #38bdf8;
+  text-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+}
+
+.custom-gimmicks {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-name {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+}
+
+.stat-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.stat-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transition: transform 0.22s ease-out;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #bae6fd);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+}
+
+.stat-fill-gold {
+  background: linear-gradient(90deg, #ea580c, #f59e0b, #fde047);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+.custom-bottom {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layer-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.layer-tab {
+  height: 32px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(12, 24, 44, 0.82);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.layer-tab.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.38), rgba(37, 99, 235, 0.28));
+  color: #f8fafc;
+  box-shadow: inset 0 0 12px rgba(56, 189, 248, 0.45);
+}
+
+.part-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.part-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 6px 4px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(12, 22, 40, 0.86);
+  color: #e2e8f0;
+  cursor: pointer;
+  border-radius: 10px;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.part-card.selected {
+  border-color: #38bdf8;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.28), rgba(15, 23, 42, 0.92));
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.38);
+}
+
+.part-card:active {
+  transform: scale(0.97);
+}
+
+.part-card-title {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.part-card-sub {
+  font-size: 9px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.custom-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 動画1準拠：斜めカット発光シアン×ゴールド決定ボタン */
+.confirm-btn {
+  pointer-events: auto;
+  width: 100%;
+  height: 48px;
+  border: 1px solid rgba(186, 230, 253, 0.72);
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 52%, #38bdf8 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 6px 22px rgba(14, 165, 233, 0.45);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+.confirm-btn:active {
+  transform: scale(0.98);
+}
+
+.assemble-banner {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+.assemble-banner-inner {
+  padding: 10px 36px;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: #e0f2fe;
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0.2), rgba(14, 165, 233, 0.88), rgba(2, 132, 199, 0.2));
+  border-top: 2px solid #7dd3fc;
+  border-bottom: 2px solid #7dd3fc;
+  text-shadow: 0 0 14px rgba(56, 189, 248, 0.95);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+/* ============================================================
+   Battle HUD（動画2準拠：ゲージ＋発光スキルボタン＋フィニッシュ帯）
+   ============================================================ */
 .hud-root {
   position: fixed;
   inset: 0;
@@ -56,9 +298,9 @@ body {
   opacity: 0;
   background: radial-gradient(
     circle at center,
-    rgba(0, 0, 0, 0) 48%,
-    rgba(6, 182, 212, 0.22) 86%,
-    rgba(2, 6, 23, 0.72) 100%
+    rgba(0, 0, 0, 0) 44%,
+    rgba(14, 165, 233, 0.26) 82%,
+    rgba(2, 6, 23, 0.78) 100%
   );
   transition: opacity 0.08s linear;
 }
@@ -98,24 +340,24 @@ body {
 
 .dot-player {
   background: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
 }
 
 .dot-cpu {
   background: #fb7185;
-  box-shadow: 0 0 8px rgba(251, 113, 133, 0.8);
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.9);
 }
 
 .gauge-label {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #cbd5e1;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #e2e8f0;
 }
 
 .gauge-vs {
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.14em;
   color: #64748b;
   padding-top: 10px;
@@ -124,42 +366,40 @@ body {
 .gauge-track {
   width: 100%;
   height: 8px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 4px;
+  background: rgba(10, 18, 34, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.28);
   overflow: hidden;
 }
 
 .gauge-fill {
   width: 100%;
   height: 100%;
-  border-radius: 999px;
   transition: transform 0.06s linear;
 }
 
 .fill-player {
   transform-origin: left center;
-  background: linear-gradient(90deg, #2563eb, #38bdf8);
+  background: linear-gradient(90deg, #1d4ed8, #38bdf8);
 }
 
 .fill-cpu {
   transform-origin: right center;
-  background: linear-gradient(90deg, #fb7185, #dc2626);
+  background: linear-gradient(90deg, #fb7185, #ea580c);
 }
 
 .burst-track {
   width: 100%;
   height: 4px;
   margin-top: 4px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.7);
+  border-radius: 2px;
+  background: rgba(15, 23, 42, 0.78);
   overflow: hidden;
 }
 
 .burst-fill {
   width: 100%;
   height: 100%;
-  border-radius: 999px;
   transform: scaleX(0);
   transition: transform 0.08s linear;
   background: linear-gradient(90deg, #f59e0b, #ef4444);
@@ -173,37 +413,44 @@ body {
   transform-origin: right center;
 }
 
-.impact-banner {
+.callout-banner {
   position: fixed;
   top: calc(68px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 5;
+  z-index: 6;
   pointer-events: none;
   opacity: 0;
-  padding: 4px 14px;
-  border-radius: 999px;
+  padding: 5px 18px;
   font-size: 13px;
   font-weight: 900;
   letter-spacing: 0.2em;
-  background: rgba(15, 23, 42, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  background: rgba(10, 18, 34, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
 }
 
-.impact-banner[data-kind='clash'] {
-  color: #ffd166;
-  border-color: rgba(255, 209, 102, 0.65);
+.callout-banner[data-kind='clash'],
+.callout-banner[data-kind='just'] {
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.85);
 }
 
-.impact-banner[data-kind='upper'] {
+.callout-banner[data-kind='upper'] {
   color: #f472b6;
-  border-color: rgba(244, 114, 182, 0.65);
+  border-color: rgba(244, 114, 182, 0.78);
 }
 
-.impact-banner[data-kind='smash'] {
+.callout-banner[data-kind='smash'] {
   color: #fb7185;
-  border-color: rgba(251, 113, 133, 0.65);
+  border-color: rgba(251, 113, 133, 0.78);
+}
+
+.callout-banner[data-kind='skill'] {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.85);
 }
 
 .hud-bottom {
@@ -220,145 +467,218 @@ body {
 .ready-panel {
   pointer-events: auto;
   width: 100%;
-  background: rgba(15, 23, 42, 0.82);
+  background: linear-gradient(180deg, rgba(12, 24, 44, 0.86), rgba(8, 16, 30, 0.92));
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 16px;
   padding: 10px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.ready-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-custom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  cursor: pointer;
 }
 
 .tilt-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
 }
 
 .tilt-visual {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tilt-readout {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #38bdf8;
-  min-width: 38px;
+  min-width: 34px;
 }
 
 .preset-group {
   display: flex;
-  gap: 6px;
+  gap: 5px;
 }
 
 .preset-btn {
-  min-width: 48px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 10px;
+  min-width: 44px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(30, 41, 59, 0.75);
+  background: rgba(30, 41, 59, 0.78);
   color: #cbd5e1;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .preset-btn.active {
   border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.25);
+  background: rgba(14, 165, 233, 0.28);
   color: #f8fafc;
 }
 
 .tilt-slider {
-  width: 100%;
+  flex: 1;
   height: 24px;
   accent-color: #38bdf8;
   cursor: pointer;
 }
 
-.parts-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+/* バトル中下部コントローラ（動画2下部計器インスパイア） */
+.battle-controls {
+  pointer-events: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.part-chip {
+.rpm-dial {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.skill-btn {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 6px 8px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(180deg, rgba(14, 34, 62, 0.9), rgba(8, 18, 36, 0.94));
+  color: #f8fafc;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: 42px;
-  padding: 4px 6px;
-  border-radius: 10px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  background: rgba(30, 41, 59, 0.78);
-  color: #f8fafc;
   cursor: pointer;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.28);
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.part-chip:active {
-  transform: scale(0.97);
-  background: rgba(14, 165, 233, 0.25);
+.skill-btn.skill-bot {
+  border-color: rgba(251, 146, 60, 0.65);
+  box-shadow: 0 4px 16px rgba(234, 88, 12, 0.28);
 }
 
-.part-slot {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: #38bdf8;
+.skill-btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
-.part-val {
+.skill-btn:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+
+.skill-btn.is-active {
+  opacity: 1;
+  border-color: #7dd3fc;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.52), rgba(15, 23, 42, 0.94));
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.65);
+}
+
+.skill-btn.is-just {
+  border-color: #fde047;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.65), rgba(120, 53, 15, 0.92));
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.85);
+}
+
+.skill-icon-bolt {
+  position: absolute;
+  top: 5px;
+  right: 12px;
+  color: #fbbf24;
+  display: inline-flex;
+}
+
+.skill-tag {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #7dd3fc;
+}
+
+.skill-bot .skill-tag {
+  color: #fdba74;
+}
+
+.skill-name {
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.06em;
-  color: #f1f5f9;
   white-space: nowrap;
 }
 
-.primary-btn {
-  pointer-events: auto;
-  width: 100%;
-  height: 46px;
-  border: none;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  cursor: pointer;
-  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.42);
+.skill-dots {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 1px;
 }
 
-.primary-btn:active {
-  transform: scale(0.98);
+.use-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.3);
+}
+
+.use-dot.filled {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.9);
+}
+
+.skill-bot .use-dot.filled {
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.9);
 }
 
 .reset-fab {
-  pointer-events: auto;
-  margin-left: auto;
-  width: 46px;
-  height: 46px;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(12, 22, 40, 0.85);
   color: #e2e8f0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
 
+/* 決着オーバーレイ（動画2 00:08 準拠：ゴールド×シアン発光帯＋WINNER） */
 .result-overlay {
   position: fixed;
   inset: 0;
@@ -366,50 +686,82 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: rgba(6, 10, 20, 0.48);
+  padding: 18px;
+  background: radial-gradient(circle at center, rgba(6, 12, 24, 0.32), rgba(4, 8, 18, 0.68));
   pointer-events: auto;
 }
 
-.result-card {
+.result-stage {
   width: 100%;
-  max-width: 280px;
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  border-radius: 20px;
-  padding: 22px 20px 18px;
-  text-align: center;
+  max-width: 340px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  align-items: center;
+  gap: 14px;
 }
 
-.result-title {
-  font-size: 32px;
+.result-ribbon {
+  width: 100%;
+  padding: 10px 16px;
+  text-align: center;
+  font-size: 22px;
   font-weight: 900;
   letter-spacing: 0.14em;
+  color: #fef08a;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.25), rgba(14, 116, 144, 0.92), rgba(15, 23, 42, 0.25));
+  border-top: 2px solid #fbbf24;
+  border-bottom: 2px solid #38bdf8;
+  text-shadow: 0 2px 12px rgba(234, 88, 12, 0.85), 0 0 18px rgba(250, 204, 21, 0.6);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
 }
 
-.result-title[data-outcome='win'] {
-  color: #38bdf8;
+.result-winner {
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  padding: 4px 28px;
+  border-bottom: 2px solid rgba(56, 189, 248, 0.8);
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
 }
 
-.result-title[data-outcome='lose'] {
-  color: #fb7185;
+.result-winner[data-outcome='win'] {
+  color: #e0f2fe;
 }
 
-.result-title[data-outcome='draw'] {
-  color: #facc15;
+.result-winner[data-outcome='lose'] {
+  color: #fecdd3;
+  border-bottom-color: rgba(251, 113, 133, 0.85);
+  text-shadow: 0 0 18px rgba(244, 63, 94, 0.85);
 }
 
-.result-sub {
+.result-winner[data-outcome='draw'] {
+  color: #fef08a;
+  border-bottom-color: rgba(250, 204, 21, 0.85);
+}
+
+.result-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cyber-btn-secondary {
+  height: 46px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(12, 24, 44, 0.88);
+  color: #bae6fd;
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: #cbd5e1;
-  margin-bottom: 6px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.result-rematch-btn {
+  height: 46px;
+  font-size: 14px;
 }
 
 .hidden {

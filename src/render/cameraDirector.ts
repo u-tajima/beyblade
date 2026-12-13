@@ -2,39 +2,42 @@ import * as THREE from 'three';
 import { STADIUM_CONFIG } from '../physics/stadium';
 import type { MicroCameraFocus } from '../physics/types';
 
+export type CameraMode = 'customize' | 'assembling' | 'battle';
+
 const BASE_FOV = 42;
-const MICRO_FOV = 35;
+const MICRO_FOV = 34;
+const CUSTOMIZE_FOV = 36;
 
 export class CameraDirector {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly overviewPos = new THREE.Vector3();
   private readonly overviewTarget = new THREE.Vector3();
+  private readonly customizePos = new THREE.Vector3();
+  private readonly customizeTarget = new THREE.Vector3();
   private readonly currentPos = new THREE.Vector3();
   private readonly currentTarget = new THREE.Vector3();
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredTarget = new THREE.Vector3();
   private shakeSeed = 0;
+  private customShake = 0;
   private viewportAspect = 1;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
     this.resize(window.innerWidth, window.innerHeight);
-    this.currentPos.copy(this.overviewPos);
-    this.currentTarget.copy(this.overviewTarget);
+    this.currentPos.copy(this.customizePos);
+    this.currentTarget.copy(this.customizeTarget);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
 
-  /**
-   * 縦画面 (390x844) でもスタジアム全体が見切れず収まる俯瞰カメラを算出
-   */
   public resize(width: number, height: number): void {
     const safeHeight = Math.max(1, height);
     this.viewportAspect = width / safeHeight;
     this.camera.aspect = this.viewportAspect;
-    this.camera.fov = BASE_FOV;
     this.camera.updateProjectionMatrix();
 
+    // 1. バトル俯瞰カメラ（390x844 でスタジアム全体が見切れず収まる）
     const vFovRad = THREE.MathUtils.degToRad(BASE_FOV);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * this.viewportAspect);
 
@@ -51,6 +54,15 @@ export class CameraDirector {
     );
     const targetZOffset = this.viewportAspect < 0.75 ? 0.45 : 0;
     this.overviewTarget.set(0, 0.25, targetZOffset);
+
+    // 2. カスタマイズ＆アセンブリ専用クローズアップカメラ（動画1構図：3層分解コマが上下HUDの中央に綺麗に収まる）
+    const customDist = this.viewportAspect < 0.7 ? 5.65 : 4.05;
+    this.customizePos.set(0, 2.55, customDist);
+    this.customizeTarget.set(0, 1.24, 0);
+  }
+
+  public triggerAssembleSnapShake(): void {
+    this.customShake = 0.85;
   }
 
   public snapToOverview(): void {
@@ -62,70 +74,99 @@ export class CameraDirector {
     this.camera.lookAt(this.currentTarget);
   }
 
-  /**
-   * 俯瞰 ⇔ 衝突スロー（2体の中間点へ斜め下から寄り）＋ インパクトシェイク
-   */
-  public update(rawDt: number, micro: Readonly<MicroCameraFocus>): void {
-    const w = THREE.MathUtils.clamp(micro.zoomWeight, 0, 1);
-    const easedW = w * w * (3 - 2 * w);
+  public snapToCustomize(): void {
+    this.currentPos.copy(this.customizePos);
+    this.currentTarget.copy(this.customizeTarget);
+    this.camera.fov = CUSTOMIZE_FOV;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentTarget);
+  }
 
-    if (easedW > 0.001) {
-      // 衝突軸に対して直交する横側から斜め下アングルで寄る
-      // 常に手前側 (+Z 寄り) から撮ることでカメラの大反転を防ぐ
-      let sideX = -micro.axisDir.z;
-      let sideZ = micro.axisDir.x;
-      if (sideZ < 0.15) {
-        sideX = -sideX;
-        sideZ = -sideZ;
-      }
-      // 縦画面では左右に2体が収まるよう少し距離を補正
-      const baseZoomDist = this.viewportAspect < 0.7 ? 4.35 : 3.45;
-      const sideLen = Math.max(1e-4, Math.hypot(sideX, sideZ));
-      const nx = sideX / sideLen;
-      const nz = sideZ / sideLen;
+  public update(
+    rawDt: number,
+    mode: CameraMode,
+    micro: Readonly<MicroCameraFocus>,
+    assembleProgress = 0,
+  ): void {
+    this.customShake = Math.max(0, this.customShake - rawDt * 3.4);
+    let targetFov = BASE_FOV;
+    let lerpRate = 7.5;
 
-      // 2体の中間点へ斜め下（低めのカメラ位置からやや見上げ〜水平寄り）で寄る
-      const microCamX = micro.focusPoint.x + nx * baseZoomDist;
-      const microCamZ = micro.focusPoint.z + nz * baseZoomDist;
-      const microCamY = Math.max(1.15, micro.focusPoint.y + 1.05);
-
+    if (mode === 'customize') {
+      this.desiredPos.copy(this.customizePos);
+      this.desiredTarget.copy(this.customizeTarget);
+      targetFov = CUSTOMIZE_FOV;
+      lerpRate = 8.0;
+    } else if (mode === 'assembling') {
+      // アセンブリ合体時：わずかに寄り→合体後に引くダイナミックカメラ
+      const punch = assembleProgress < 0.55 ? 0.86 : 0.96;
       this.desiredPos.set(
-        THREE.MathUtils.lerp(this.overviewPos.x, microCamX, easedW),
-        THREE.MathUtils.lerp(this.overviewPos.y, microCamY, easedW),
-        THREE.MathUtils.lerp(this.overviewPos.z, microCamZ, easedW),
+        0,
+        this.customizePos.y * 0.92,
+        this.customizePos.z * punch,
       );
-      this.desiredTarget.set(
-        THREE.MathUtils.lerp(this.overviewTarget.x, micro.focusPoint.x, easedW),
-        THREE.MathUtils.lerp(
-          this.overviewTarget.y,
-          micro.focusPoint.y + 0.08,
-          easedW,
-        ),
-        THREE.MathUtils.lerp(this.overviewTarget.z, micro.focusPoint.z, easedW),
-      );
+      this.desiredTarget.set(0, 1.25, 0);
+      targetFov = CUSTOMIZE_FOV - 2;
+      lerpRate = 10.0;
     } else {
-      this.desiredPos.copy(this.overviewPos);
-      this.desiredTarget.copy(this.overviewTarget);
+      const w = THREE.MathUtils.clamp(micro.zoomWeight, 0, 1);
+      const easedW = w * w * (3 - 2 * w);
+
+      if (easedW > 0.001) {
+        let sideX = -micro.axisDir.z;
+        let sideZ = micro.axisDir.x;
+        if (sideZ < 0.15) {
+          sideX = -sideX;
+          sideZ = -sideZ;
+        }
+        const baseZoomDist = this.viewportAspect < 0.7 ? 4.25 : 3.35;
+        const sideLen = Math.max(1e-4, Math.hypot(sideX, sideZ));
+        const nx = sideX / sideLen;
+        const nz = sideZ / sideLen;
+
+        const microCamX = micro.focusPoint.x + nx * baseZoomDist;
+        const microCamZ = micro.focusPoint.z + nz * baseZoomDist;
+        const microCamY = Math.max(1.05, micro.focusPoint.y + 0.95);
+
+        this.desiredPos.set(
+          THREE.MathUtils.lerp(this.overviewPos.x, microCamX, easedW),
+          THREE.MathUtils.lerp(this.overviewPos.y, microCamY, easedW),
+          THREE.MathUtils.lerp(this.overviewPos.z, microCamZ, easedW),
+        );
+        this.desiredTarget.set(
+          THREE.MathUtils.lerp(this.overviewTarget.x, micro.focusPoint.x, easedW),
+          THREE.MathUtils.lerp(
+            this.overviewTarget.y,
+            micro.focusPoint.y + 0.08,
+            easedW,
+          ),
+          THREE.MathUtils.lerp(this.overviewTarget.z, micro.focusPoint.z, easedW),
+        );
+        targetFov = THREE.MathUtils.lerp(BASE_FOV, MICRO_FOV, easedW);
+        lerpRate = micro.active ? 14.0 : 6.8;
+      } else {
+        this.desiredPos.copy(this.overviewPos);
+        this.desiredTarget.copy(this.overviewTarget);
+        targetFov = BASE_FOV;
+        lerpRate = 6.8;
+      }
     }
 
-    // スロー突入時は素早く寄り、復帰時は滑らかに戻す
-    const lerpRate = micro.active ? 13.5 : 6.5;
     const alpha = 1 - Math.exp(-lerpRate * rawDt);
     this.currentPos.lerp(this.desiredPos, alpha);
     this.currentTarget.lerp(this.desiredTarget, alpha);
 
-    // FOV 補間
-    const targetFov = THREE.MathUtils.lerp(BASE_FOV, MICRO_FOV, easedW);
     if (Math.abs(this.camera.fov - targetFov) > 0.02) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, alpha);
       this.camera.updateProjectionMatrix();
     }
 
-    // カメラシェイク適用（ヒットストップ解放インパクト）
     this.camera.position.copy(this.currentPos);
-    if (micro.shakeIntensity > 0.01) {
-      this.shakeSeed += rawDt * 68;
-      const amp = micro.shakeIntensity * 0.26;
+    const totalShake = Math.max(micro.shakeIntensity, this.customShake);
+    if (totalShake > 0.01) {
+      this.shakeSeed += rawDt * 72;
+      const amp = totalShake * 0.28;
       this.camera.position.x += Math.sin(this.shakeSeed * 1.3) * amp;
       this.camera.position.y += Math.cos(this.shakeSeed * 1.9) * amp * 0.7;
       this.camera.position.z += Math.sin(this.shakeSeed * 2.3) * amp * 0.6;

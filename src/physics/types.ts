@@ -16,6 +16,15 @@ export interface PolarProfile {
   slopeAngle: number[];
 }
 
+export type MidGimmickId = 'none' | 'free_ring' | 'recoil_spring' | 'wing_deploy';
+export type BottomGimmickId =
+  | 'none'
+  | 'mode_change'
+  | 'anchor_lock'
+  | 'bearing_guard';
+export type AnyGimmickId = MidGimmickId | BottomGimmickId;
+export type GimmickSlot = 'mid' | 'bottom';
+
 export interface TopPart {
   id: string;
   name: string;
@@ -32,7 +41,7 @@ export interface MidPart {
   modelPath: string;
   heightOffset: number;
   burstResistance: number;
-  gimmickId: 'none' | 'free_ring' | 'recoil_spring' | 'wing_deploy';
+  gimmickId: MidGimmickId;
 }
 
 export interface BottomPart {
@@ -42,7 +51,7 @@ export interface BottomPart {
   friction: number;
   recovery: number;
   staminaDrain: number;
-  gimmickId: 'none' | 'mode_change' | 'anchor_lock' | 'bearing_guard';
+  gimmickId: BottomGimmickId;
 }
 
 export interface BeyLoadout {
@@ -62,6 +71,33 @@ export interface ShootParams {
   power: number;
   /** 回転方向（1: 右回転, -1: 左回転） */
   spinDir: 1 | -1;
+}
+
+export interface GimmickSlotState {
+  readonly slot: GimmickSlot;
+  readonly gimmickId: AnyGimmickId;
+  readonly maxUses: number;
+  usesLeft: number;
+  activeTimer: number;
+  maxDuration: number;
+  cooldownTimer: number;
+  /** mode_change 用: true=高摩擦アタック / false=低摩擦中央待機 */
+  toggledAttackMode: boolean;
+  /** recoil_spring 用: 衝突スロー中にジャスト入力されたか */
+  justBoosted: boolean;
+}
+
+export interface BurstPieceState {
+  pos: Vec3;
+  vel: Vec3;
+  rot: Vec3;
+  rotVel: Vec3;
+}
+
+export interface BurstDebrisState {
+  top: BurstPieceState;
+  mid: BurstPieceState;
+  bottom: BurstPieceState;
 }
 
 export interface BeyState {
@@ -116,6 +152,15 @@ export interface BeyState {
   isBursted: boolean;
   /** 場外落下中の鉛直速度 */
   fallVelY: number;
+  /** 中段・下段ギミックランタイム状態 */
+  gimmicks: {
+    mid: GimmickSlotState;
+    bottom: GimmickSlotState;
+  };
+  /** 描画用：現在ウイング展開スケール倍率（1.0 通常 / 1.24 展開中） */
+  visualWingScale: number;
+  /** バースト発生時の3層パーツ物理飛散状態 */
+  burstDebris: BurstDebrisState | null;
 }
 
 export type MicroContactKind = 'clash' | 'upper' | 'smash';
@@ -133,6 +178,18 @@ export interface CollisionEvent {
   hitstopFrames: number;
   /** 優勢側（upper/smash の攻撃側、clash の場合は null） */
   attackerId: BeyId | null;
+  /** リコイルスプリングによるカウンターが発動したか */
+  recoilCounteredBy: BeyId | null;
+}
+
+export interface GimmickTriggerEvent {
+  beyId: BeyId;
+  slot: GimmickSlot;
+  gimmickId: AnyGimmickId;
+  label: string;
+  isJust: boolean;
+  pos: Vec3;
+  timestamp: number;
 }
 
 export type MicroPhase = 'idle' | 'approach' | 'hitstop' | 'followthrough';
@@ -171,5 +228,6 @@ export interface MacroWorldState {
   beys: [BeyState, BeyState];
   result: MatchResult;
   recentCollisions: CollisionEvent[];
+  recentGimmicks: GimmickTriggerEvent[];
   micro: MicroCameraFocus;
 }

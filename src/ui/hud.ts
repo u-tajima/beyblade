@@ -1,16 +1,17 @@
-import {
-  BOTTOM_PARTS,
-  MID_PARTS,
-  TOP_PARTS,
-  getDefaultSelection,
-  type LoadoutSelection,
-} from '../data/partsCatalog';
-import type { MacroWorldState, MicroContactKind } from '../physics/types';
+import { GIMMICK_META } from '../physics/gimmickSystem';
+import type {
+  BeyState,
+  GimmickSlot,
+  MacroWorldState,
+  MicroContactKind,
+} from '../physics/types';
 
 export interface HudCallbacks {
-  onPreviewChange: (tiltDeg: number, selection: LoadoutSelection) => void;
-  onShoot: (tiltDeg: number, selection: LoadoutSelection) => void;
+  onTiltChange: (tiltDeg: number) => void;
+  onShoot: (tiltDeg: number) => void;
+  onGimmickTrigger: (slot: GimmickSlot) => void;
   onReset: () => void;
+  onOpenCustomize: () => void;
 }
 
 const PRESET_TILTS = [
@@ -25,46 +26,51 @@ const IMPACT_LABELS: Record<MicroContactKind, string> = {
   smash: 'SMASH',
 };
 
-const SHORT_NAMES: Record<string, string> = {
-  top_drake: 'TRI-EDGE',
-  top_titan: 'PENTA',
-  top_aegis: 'AEGIS',
-  mid_low_spring: 'LOW',
-  mid_std_ring: 'STD',
-  mid_high_wing: 'HIGH',
-  bottom_flat_mode: 'FLAT',
-  bottom_sharp_bearing: 'NEEDLE',
-  bottom_wide_anchor: 'ANCHOR',
+const FINISH_BANNER_JA: Record<string, string> = {
+  burst: 'バーストフィニッシュ',
+  spin: 'スピンフィニッシュ',
+  over: 'オーバーフィニッシュ',
+  draw: 'ドロー',
 };
 
 export class Hud {
   private readonly root: HTMLDivElement;
   private readonly slowVignette: HTMLDivElement;
-  private readonly impactBadge: HTMLDivElement;
+  private readonly calloutBanner: HTMLDivElement;
   private readonly playerFill: HTMLDivElement;
   private readonly cpuFill: HTMLDivElement;
   private readonly playerBurstFill: HTMLDivElement;
   private readonly cpuBurstFill: HTMLDivElement;
+
   private readonly readyPanel: HTMLDivElement;
+  private readonly openCustomBtn: HTMLButtonElement;
   private readonly tiltSlider: HTMLInputElement;
   private readonly tiltReadout: HTMLSpanElement;
   private readonly tiltIcon: SVGSVGElement;
   private readonly presetButtons: HTMLButtonElement[] = [];
-  private readonly topCycleValue: HTMLSpanElement;
-  private readonly midCycleValue: HTMLSpanElement;
-  private readonly botCycleValue: HTMLSpanElement;
-  private readonly resetBtn: HTMLButtonElement;
+
+  private readonly battleControls: HTMLDivElement;
+  private readonly rpmArc: SVGCircleElement;
+  private readonly midSkillBtn: HTMLButtonElement;
+  private readonly midSkillName: HTMLSpanElement;
+  private readonly midSkillDots: HTMLSpanElement;
+  private readonly botSkillBtn: HTMLButtonElement;
+  private readonly botSkillName: HTMLSpanElement;
+  private readonly botSkillDots: HTMLSpanElement;
+
   private readonly resultOverlay: HTMLDivElement;
-  private readonly resultTitle: HTMLDivElement;
-  private readonly resultSub: HTMLDivElement;
+  private readonly resultFinishText: HTMLDivElement;
+  private readonly resultWinnerText: HTMLDivElement;
 
   private currentTiltDeg = 16;
-  private selection: LoadoutSelection = getDefaultSelection('player');
   private lastPhase: MacroWorldState['phase'] | null = null;
+  private gimmickCalloutTimer = 0;
+  private gimmickCalloutText = '';
+  private gimmickCalloutJust = false;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
     this.root = document.createElement('div');
-    this.root.className = 'hud-root';
+    this.root.className = 'hud-root hidden';
 
     this.root.innerHTML = `
       <div class="slow-vignette" data-role="slow-vignette"></div>
@@ -97,31 +103,30 @@ export class Hud {
         </div>
       </header>
 
-      <div class="impact-banner" data-role="impact-badge"></div>
+      <div class="callout-banner" data-role="callout-banner"></div>
 
       <div class="result-overlay hidden" data-role="result-overlay">
-        <div class="result-card">
-          <div class="result-title" data-role="result-title">WIN</div>
-          <div class="result-sub" data-role="result-sub">SPIN FINISH</div>
-          <button type="button" class="primary-btn" data-role="rematch-btn">REMATCH</button>
+        <div class="result-stage">
+          <div class="result-ribbon" data-role="result-finish">バーストフィニッシュ</div>
+          <div class="result-winner" data-role="result-winner">WINNER</div>
+          <div class="result-actions">
+            <button type="button" class="cyber-btn-secondary" data-role="result-custom-btn">CUSTOM</button>
+            <button type="button" class="confirm-btn result-rematch-btn" data-role="rematch-btn">REMATCH</button>
+          </div>
         </div>
       </div>
 
       <footer class="hud-bottom">
         <div class="ready-panel" data-role="ready-panel">
-          <div class="parts-row">
-            <button type="button" class="part-chip" data-role="cycle-top">
-              <span class="part-slot">TOP</span>
-              <span class="part-val" data-role="val-top">TRI-EDGE</span>
+          <div class="ready-top-bar">
+            <button type="button" class="mini-custom-btn" data-role="open-custom-btn">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+              <span>CUSTOM</span>
             </button>
-            <button type="button" class="part-chip" data-role="cycle-mid">
-              <span class="part-slot">MID</span>
-              <span class="part-val" data-role="val-mid">LOW</span>
-            </button>
-            <button type="button" class="part-chip" data-role="cycle-bot">
-              <span class="part-slot">BOT</span>
-              <span class="part-val" data-role="val-bot">FLAT</span>
-            </button>
+            <div class="preset-group" data-role="preset-group"></div>
           </div>
           <div class="tilt-row">
             <div class="tilt-visual">
@@ -134,51 +139,97 @@ export class Hud {
               </svg>
               <span class="tilt-readout" data-role="tilt-readout">16°</span>
             </div>
-            <div class="preset-group" data-role="preset-group"></div>
+            <input
+              type="range"
+              class="tilt-slider"
+              data-role="tilt-slider"
+              min="0"
+              max="35"
+              step="1"
+              value="16"
+              aria-label="Shoot tilt angle"
+            />
           </div>
-          <input
-            type="range"
-            class="tilt-slider"
-            data-role="tilt-slider"
-            min="0"
-            max="35"
-            step="1"
-            value="16"
-            aria-label="Shoot tilt angle"
-          />
-          <button type="button" class="primary-btn shoot-btn" data-role="shoot-btn">
-            SHOOT
+          <button type="button" class="confirm-btn shoot-btn" data-role="shoot-btn">
+            GO SHOOT
           </button>
         </div>
 
-        <button type="button" class="reset-fab hidden" data-role="reset-btn" aria-label="Reset">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-        </button>
+        <div class="battle-controls hidden" data-role="battle-controls">
+          <div class="rpm-dial" aria-hidden="true">
+            <svg viewBox="0 0 56 56" width="52" height="52">
+              <circle cx="28" cy="28" r="22" fill="rgba(10,18,34,0.78)" stroke="rgba(56,189,248,0.22)" stroke-width="4" />
+              <circle
+                cx="28"
+                cy="28"
+                r="22"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-dasharray="138.2"
+                stroke-dashoffset="0"
+                transform="rotate(-90 28 28)"
+                data-role="rpm-arc"
+              />
+              <circle cx="28" cy="28" r="10" fill="none" stroke="rgba(255,140,66,0.55)" stroke-width="1.5" />
+            </svg>
+          </div>
+
+          <button type="button" class="skill-btn skill-mid" data-role="mid-skill-btn">
+            <span class="skill-tag">MID</span>
+            <span class="skill-name" data-role="mid-skill-name">RECOIL</span>
+            <span class="skill-dots" data-role="mid-skill-dots"></span>
+          </button>
+
+          <button type="button" class="skill-btn skill-bot" data-role="bot-skill-btn">
+            <span class="skill-icon-bolt" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                <polygon points="13 2 3 14 11 14 10 22 21 10 13 10 13 2" />
+              </svg>
+            </span>
+            <span class="skill-tag">BOT</span>
+            <span class="skill-name" data-role="bot-skill-name">MODE</span>
+            <span class="skill-dots" data-role="bot-skill-dots"></span>
+          </button>
+
+          <button type="button" class="reset-fab" data-role="reset-btn" aria-label="Reset">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+        </div>
       </footer>
     `;
 
     container.appendChild(this.root);
 
     this.slowVignette = this.mustQuery<HTMLDivElement>('[data-role="slow-vignette"]');
-    this.impactBadge = this.mustQuery<HTMLDivElement>('[data-role="impact-badge"]');
+    this.calloutBanner = this.mustQuery<HTMLDivElement>('[data-role="callout-banner"]');
     this.playerFill = this.mustQuery<HTMLDivElement>('[data-role="player-fill"]');
     this.cpuFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-fill"]');
     this.playerBurstFill = this.mustQuery<HTMLDivElement>('[data-role="player-burst"]');
     this.cpuBurstFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-burst"]');
+
     this.readyPanel = this.mustQuery<HTMLDivElement>('[data-role="ready-panel"]');
+    this.openCustomBtn = this.mustQuery<HTMLButtonElement>('[data-role="open-custom-btn"]');
     this.tiltSlider = this.mustQuery<HTMLInputElement>('[data-role="tilt-slider"]');
     this.tiltReadout = this.mustQuery<HTMLSpanElement>('[data-role="tilt-readout"]');
     this.tiltIcon = this.mustQuery<SVGSVGElement>('[data-role="tilt-icon"]');
-    this.topCycleValue = this.mustQuery<HTMLSpanElement>('[data-role="val-top"]');
-    this.midCycleValue = this.mustQuery<HTMLSpanElement>('[data-role="val-mid"]');
-    this.botCycleValue = this.mustQuery<HTMLSpanElement>('[data-role="val-bot"]');
-    this.resetBtn = this.mustQuery<HTMLButtonElement>('[data-role="reset-btn"]');
+
+    this.battleControls = this.mustQuery<HTMLDivElement>('[data-role="battle-controls"]');
+    this.rpmArc = this.mustQuery<SVGCircleElement>('[data-role="rpm-arc"]');
+    this.midSkillBtn = this.mustQuery<HTMLButtonElement>('[data-role="mid-skill-btn"]');
+    this.midSkillName = this.mustQuery<HTMLSpanElement>('[data-role="mid-skill-name"]');
+    this.midSkillDots = this.mustQuery<HTMLSpanElement>('[data-role="mid-skill-dots"]');
+    this.botSkillBtn = this.mustQuery<HTMLButtonElement>('[data-role="bot-skill-btn"]');
+    this.botSkillName = this.mustQuery<HTMLSpanElement>('[data-role="bot-skill-name"]');
+    this.botSkillDots = this.mustQuery<HTMLSpanElement>('[data-role="bot-skill-dots"]');
+
     this.resultOverlay = this.mustQuery<HTMLDivElement>('[data-role="result-overlay"]');
-    this.resultTitle = this.mustQuery<HTMLDivElement>('[data-role="result-title"]');
-    this.resultSub = this.mustQuery<HTMLDivElement>('[data-role="result-sub"]');
+    this.resultFinishText = this.mustQuery<HTMLDivElement>('[data-role="result-finish"]');
+    this.resultWinnerText = this.mustQuery<HTMLDivElement>('[data-role="result-winner"]');
 
     const presetGroup = this.mustQuery<HTMLDivElement>('[data-role="preset-group"]');
     for (const preset of PRESET_TILTS) {
@@ -189,56 +240,40 @@ export class Hud {
       btn.dataset.deg = String(preset.deg);
       btn.addEventListener('click', () => {
         this.setTiltDeg(preset.deg);
-        callbacks.onPreviewChange(this.currentTiltDeg, this.getSelection());
+        callbacks.onTiltChange(this.currentTiltDeg);
       });
       presetGroup.appendChild(btn);
       this.presetButtons.push(btn);
     }
 
-    this.mustQuery<HTMLButtonElement>('[data-role="cycle-top"]').addEventListener(
-      'click',
-      () => {
-        const idx = TOP_PARTS.findIndex((p) => p.id === this.selection.topId);
-        const next = TOP_PARTS[(idx + 1) % TOP_PARTS.length];
-        this.selection = { ...this.selection, topId: next.id };
-        this.renderPartLabels();
-        callbacks.onPreviewChange(this.currentTiltDeg, this.getSelection());
-      },
-    );
-
-    this.mustQuery<HTMLButtonElement>('[data-role="cycle-mid"]').addEventListener(
-      'click',
-      () => {
-        const idx = MID_PARTS.findIndex((p) => p.id === this.selection.midId);
-        const next = MID_PARTS[(idx + 1) % MID_PARTS.length];
-        this.selection = { ...this.selection, midId: next.id };
-        this.renderPartLabels();
-        callbacks.onPreviewChange(this.currentTiltDeg, this.getSelection());
-      },
-    );
-
-    this.mustQuery<HTMLButtonElement>('[data-role="cycle-bot"]').addEventListener(
-      'click',
-      () => {
-        const idx = BOTTOM_PARTS.findIndex(
-          (p) => p.id === this.selection.bottomId,
-        );
-        const next = BOTTOM_PARTS[(idx + 1) % BOTTOM_PARTS.length];
-        this.selection = { ...this.selection, bottomId: next.id };
-        this.renderPartLabels();
-        callbacks.onPreviewChange(this.currentTiltDeg, this.getSelection());
-      },
-    );
-
     this.tiltSlider.addEventListener('input', () => {
       this.setTiltDeg(Number(this.tiltSlider.value));
-      callbacks.onPreviewChange(this.currentTiltDeg, this.getSelection());
+      callbacks.onTiltChange(this.currentTiltDeg);
+    });
+
+    this.openCustomBtn.addEventListener('click', () => {
+      callbacks.onOpenCustomize();
     });
 
     this.mustQuery<HTMLButtonElement>('[data-role="shoot-btn"]').addEventListener(
       'click',
       () => {
-        callbacks.onShoot(this.currentTiltDeg, this.getSelection());
+        callbacks.onShoot(this.currentTiltDeg);
+      },
+    );
+
+    this.midSkillBtn.addEventListener('click', () => {
+      callbacks.onGimmickTrigger('mid');
+    });
+
+    this.botSkillBtn.addEventListener('click', () => {
+      callbacks.onGimmickTrigger('bottom');
+    });
+
+    this.mustQuery<HTMLButtonElement>('[data-role="reset-btn"]').addEventListener(
+      'click',
+      () => {
+        callbacks.onReset();
       },
     );
 
@@ -249,23 +284,25 @@ export class Hud {
       },
     );
 
-    this.resetBtn.addEventListener('click', () => {
-      callbacks.onReset();
-    });
+    this.mustQuery<HTMLButtonElement>('[data-role="result-custom-btn"]').addEventListener(
+      'click',
+      () => {
+        callbacks.onOpenCustomize();
+      },
+    );
 
     this.setTiltDeg(this.currentTiltDeg);
-    this.renderPartLabels();
+  }
+
+  public setVisible(visible: boolean): void {
+    this.root.classList.toggle('hidden', !visible);
   }
 
   public getTiltDeg(): number {
     return this.currentTiltDeg;
   }
 
-  public getSelection(): LoadoutSelection {
-    return { ...this.selection };
-  }
-
-  public sync(state: Readonly<MacroWorldState>): void {
+  public sync(state: Readonly<MacroWorldState>, rawDt: number): void {
     const [player, cpu] = state.beys;
     const pRatio =
       player.isOut || player.isBursted
@@ -290,21 +327,63 @@ export class Hud {
     this.playerBurstFill.style.transform = `scaleX(${pBurst.toFixed(3)})`;
     this.cpuBurstFill.style.transform = `scaleX(${cBurst.toFixed(3)})`;
 
+    // 円形 RPM ダイヤル更新
+    const circumference = 138.2;
+    this.rpmArc.style.strokeDashoffset = (circumference * (1 - pRatio)).toFixed(1);
+
+    // ギミック発動コールアウト検出
+    for (const ev of state.recentGimmicks) {
+      if (ev.beyId === 'player') {
+        this.gimmickCalloutText = ev.label;
+        this.gimmickCalloutJust = ev.isJust;
+        this.gimmickCalloutTimer = 0.85;
+      }
+    }
+    if (this.gimmickCalloutTimer > 0) {
+      this.gimmickCalloutTimer = Math.max(0, this.gimmickCalloutTimer - rawDt);
+    }
+
+    // スローモーション中のビネット強度
     this.slowVignette.style.opacity = state.micro.active
-      ? (state.micro.zoomWeight * 0.85).toFixed(2)
+      ? (state.micro.zoomWeight * 0.88).toFixed(2)
       : '0';
 
-    if (
+    // コールアウトバナー（ギミック発動優先 → 衝突種別）
+    if (state.phase === 'running' && this.gimmickCalloutTimer > 0) {
+      this.calloutBanner.textContent = this.gimmickCalloutText;
+      this.calloutBanner.dataset.kind = this.gimmickCalloutJust ? 'just' : 'skill';
+      this.calloutBanner.style.opacity = Math.min(1, this.gimmickCalloutTimer / 0.35).toFixed(2);
+    } else if (
       state.phase === 'running' &&
       state.micro.lastKind &&
       state.micro.sinceImpactSec < 0.72
     ) {
       const fade = Math.max(0, 1 - state.micro.sinceImpactSec / 0.72);
-      this.impactBadge.textContent = IMPACT_LABELS[state.micro.lastKind];
-      this.impactBadge.dataset.kind = state.micro.lastKind;
-      this.impactBadge.style.opacity = fade.toFixed(2);
+      this.calloutBanner.textContent = IMPACT_LABELS[state.micro.lastKind];
+      this.calloutBanner.dataset.kind = state.micro.lastKind;
+      this.calloutBanner.style.opacity = fade.toFixed(2);
     } else {
-      this.impactBadge.style.opacity = '0';
+      this.calloutBanner.style.opacity = '0';
+    }
+
+    // バトル中のギミックボタン状態同期
+    if (state.phase === 'running') {
+      this.syncSkillButton(
+        this.midSkillBtn,
+        this.midSkillName,
+        this.midSkillDots,
+        player,
+        'mid',
+        state.micro.active,
+      );
+      this.syncSkillButton(
+        this.botSkillBtn,
+        this.botSkillName,
+        this.botSkillDots,
+        player,
+        'bottom',
+        state.micro.active,
+      );
     }
 
     if (state.phase === this.lastPhase) return;
@@ -312,39 +391,82 @@ export class Hud {
 
     if (state.phase === 'ready') {
       this.readyPanel.classList.remove('hidden');
-      this.resetBtn.classList.add('hidden');
+      this.battleControls.classList.add('hidden');
       this.resultOverlay.classList.add('hidden');
     } else if (state.phase === 'running') {
       this.readyPanel.classList.add('hidden');
-      this.resetBtn.classList.remove('hidden');
+      this.battleControls.classList.remove('hidden');
       this.resultOverlay.classList.add('hidden');
     } else {
       this.readyPanel.classList.add('hidden');
-      this.resetBtn.classList.add('hidden');
+      this.battleControls.classList.add('hidden');
       this.resultOverlay.classList.remove('hidden');
 
       const { winner, finishType } = state.result;
-      if (winner === 'player') {
-        this.resultTitle.textContent = 'WIN';
-        this.resultTitle.dataset.outcome = 'win';
-      } else if (winner === 'cpu') {
-        this.resultTitle.textContent = 'LOSE';
-        this.resultTitle.dataset.outcome = 'lose';
-      } else {
-        this.resultTitle.textContent = 'DRAW';
-        this.resultTitle.dataset.outcome = 'draw';
-      }
+      this.resultFinishText.textContent =
+        FINISH_BANNER_JA[finishType] ?? 'フィニッシュ';
+      this.resultFinishText.dataset.finish = finishType;
 
-      if (finishType === 'over') {
-        this.resultSub.textContent = 'OVER FINISH';
-      } else if (finishType === 'spin') {
-        this.resultSub.textContent = 'SPIN FINISH';
-      } else if (finishType === 'burst') {
-        this.resultSub.textContent = 'BURST FINISH';
+      if (winner === 'player') {
+        this.resultWinnerText.textContent = 'WINNER';
+        this.resultWinnerText.dataset.outcome = 'win';
+      } else if (winner === 'cpu') {
+        this.resultWinnerText.textContent = 'DEFEAT';
+        this.resultWinnerText.dataset.outcome = 'lose';
       } else {
-        this.resultSub.textContent = 'DOUBLE OUT';
+        this.resultWinnerText.textContent = 'DRAW';
+        this.resultWinnerText.dataset.outcome = 'draw';
       }
     }
+  }
+
+  private syncSkillButton(
+    btn: HTMLButtonElement,
+    nameEl: HTMLSpanElement,
+    dotsEl: HTMLSpanElement,
+    player: Readonly<BeyState>,
+    slot: GimmickSlot,
+    isSlowWindow: boolean,
+  ): void {
+    const st = player.gimmicks[slot];
+    const meta = GIMMICK_META[st.gimmickId];
+    const isActive = st.activeTimer > 0;
+    const onCooldown = st.cooldownTimer > 0;
+    const depleted = st.usesLeft <= 0 || st.gimmickId === 'none';
+    const disabled =
+      depleted ||
+      onCooldown ||
+      isActive ||
+      player.isOut ||
+      player.isStopped ||
+      player.isBursted ||
+      player.isCollapsing;
+
+    const isJustChance =
+      !disabled &&
+      ((st.gimmickId === 'recoil_spring' && isSlowWindow) ||
+        (st.gimmickId === 'anchor_lock' &&
+          Math.hypot(player.pos.x, player.pos.z) > 3.8));
+
+    btn.disabled = disabled;
+    btn.classList.toggle('is-active', isActive);
+    btn.classList.toggle('is-just', isJustChance);
+    btn.classList.toggle('is-depleted', depleted);
+
+    if (st.gimmickId === 'mode_change') {
+      nameEl.textContent = st.toggledAttackMode ? 'ATK → CTR' : 'CTR → ATK';
+    } else if (isJustChance) {
+      nameEl.textContent = 'JUST!';
+    } else {
+      nameEl.textContent = meta.shortLabel;
+    }
+
+    // 残回数ドット表示（絵文字なし・CSS span ドット）
+    let dotsHtml = '';
+    for (let i = 0; i < st.maxUses; i += 1) {
+      dotsHtml += `<span class="use-dot${i < st.usesLeft ? ' filled' : ''}"></span>`;
+    }
+    dotsEl.innerHTML = dotsHtml;
   }
 
   private setTiltDeg(deg: number): void {
@@ -362,15 +484,6 @@ export class Hud {
       const btnDeg = Number(btn.dataset.deg);
       btn.classList.toggle('active', Math.abs(btnDeg - this.currentTiltDeg) <= 1);
     }
-  }
-
-  private renderPartLabels(): void {
-    this.topCycleValue.textContent =
-      SHORT_NAMES[this.selection.topId] ?? this.selection.topId;
-    this.midCycleValue.textContent =
-      SHORT_NAMES[this.selection.midId] ?? this.selection.midId;
-    this.botCycleValue.textContent =
-      SHORT_NAMES[this.selection.bottomId] ?? this.selection.bottomId;
   }
 
   private mustQuery<T extends Element>(selector: string): T {

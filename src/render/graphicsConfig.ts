@@ -3,6 +3,12 @@ export interface GraphicsConfig {
   pixelRatioMax: number;
   /** ブルーム（発光ポストプロセス）の有効化 */
   enableBloom: boolean;
+  /** ブルーム強度 */
+  bloomStrength: number;
+  /** ブルーム広がり半径 */
+  bloomRadius: number;
+  /** ブルーム発光しきい値 */
+  bloomThreshold: number;
   /** シャドウマップの有効化 */
   enableShadows: boolean;
   /** アンチエイリアスの有効化 */
@@ -16,8 +22,11 @@ export interface GraphicsConfig {
 export const graphicsConfig: GraphicsConfig = {
   pixelRatioMax: 2,
   enableBloom: true,
+  bloomStrength: 0.62,
+  bloomRadius: 0.38,
+  bloomThreshold: 0.72,
   enableShadows: true,
   antialias: true,
   shadowMapSize: 1024,
-  maxParticles: 120,
+  maxParticles: 160,
 };

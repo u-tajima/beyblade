@@ -4,7 +4,8 @@ import { getAllPartModelPaths } from '../data/partsCatalog';
 import type { BeyId, BeyState, MatchPhase } from '../physics/types';
 import { graphicsConfig } from './graphicsConfig';
 
-const TRAIL_POINTS = 34;
+export type RenderDisplayMode = 'customize' | 'assembling' | 'battle';
+export type HighlightLayer = 'top' | 'mid' | 'bottom';
 
 /** 下段パーツ上面の接続高さ（Blender モデリング規格と一致） */
 const BOTTOM_CONNECT_Y = 0.21;
@@ -25,17 +26,15 @@ interface BeyVisual {
   readonly tipGroup: THREE.Group;
   readonly midGroup: THREE.Group;
   readonly topGroup: THREE.Group;
+  readonly statusRing: THREE.Mesh;
   readonly statusRingMaterial: THREE.MeshBasicMaterial;
-  readonly trailLine: THREE.Line;
-  readonly trailPositions: Float32Array;
-  trailCount: number;
-  lastTrailX: number;
-  lastTrailZ: number;
+  readonly burstLayerGroup: THREE.Group;
   mountedPaths: {
     top: string;
     mid: string;
     bottom: string;
   };
+  inBurstWorldSpace: boolean;
 }
 
 function disposeObjectSubtree(root: THREE.Object3D): void {
@@ -59,7 +58,6 @@ function clonePreparedTemplate(template: THREE.Group): THREE.Group {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = graphicsConfig.enableShadows;
       obj.receiveShadow = graphicsConfig.enableShadows;
-      // 固有のジオメトリ/マテリアル参照を分離し、パーツ解除時の安全な dispose を保証
       if (obj.geometry instanceof THREE.BufferGeometry) {
         obj.geometry = obj.geometry.clone();
       }
@@ -83,6 +81,7 @@ export class BeyRenderer {
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly launchGuideLine: THREE.Line;
   private readonly launchGuidePositions: Float32Array;
+  private showcaseAngle = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -100,37 +99,34 @@ export class BeyRenderer {
     const guideMat = new THREE.LineBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
     });
     this.launchGuideLine = new THREE.Line(guideGeom, guideMat);
     this.scene.add(this.launchGuideLine);
     this.disposableGeometries.push(guideGeom);
     this.disposableMaterials.push(guideMat);
 
-    // 9種の3層パーツGLBをすべてバックグラウンドでプリロード
     this.preloadAllParts();
   }
 
-  public clearTrails(): void {
-    for (const visual of this.visuals.values()) {
-      visual.trailCount = 0;
-      visual.trailLine.geometry.setDrawRange(0, 0);
-    }
-  }
-
   /**
-   * 物理状態（読み取り専用）を3層合体GLBメッシュへ反映する
+   * 物理状態（読み取り専用）を3層合体・分解浮遊・アセンブリ・バースト物理飛散へ反映
    */
   public sync(
     beys: readonly [BeyState, BeyState],
     phase: MatchPhase,
     playerTiltDeg: number,
+    displayMode: RenderDisplayMode,
+    rawDt: number,
+    highlightLayer: HighlightLayer,
+    assembleProgress: number,
   ): void {
+    this.showcaseAngle += rawDt * (displayMode === 'assembling' ? 9.5 : 0.75);
+
     for (const bey of beys) {
       const visual = this.visuals.get(bey.id);
       if (!visual) continue;
 
-      // 3層パーツ（下段・中段・上段）のGLBモデル装着同期
       this.syncLayerMesh(
         visual.tipGroup,
         bey.modelPaths.bottom,
@@ -156,6 +152,86 @@ export class BeyRenderer {
         },
       );
 
+      // カスタマイズ / アセンブリ表示モード（プレイヤーコマのみ中央に大きく浮遊表示）
+      if (displayMode !== 'battle') {
+        this.attachToSpinGroup(visual);
+        const isPlayer = bey.id === 'player';
+        visual.root.visible = isPlayer;
+        visual.statusRing.visible = false;
+        if (!isPlayer) continue;
+
+        const midStackH = getMidStackHeight(bey.heightOffset);
+        const assembledTopY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
+
+        // 動画1風の3層分解浮遊（customize）→ 合体収束（assembling）
+        let explode = 1.0;
+        let snapBounce = 1.0;
+        if (displayMode === 'assembling') {
+          if (assembleProgress < 0.52) {
+            const p = assembleProgress / 0.52;
+            explode = 1 - p * p * p;
+          } else {
+            explode = 0;
+            const after = (assembleProgress - 0.52) / 0.48;
+            snapBounce = 1 + Math.sin(Math.min(1, after * 3.0) * Math.PI) * 0.08;
+          }
+        }
+
+        const floatY =
+          displayMode === 'customize'
+            ? 1.02 + Math.sin(this.showcaseAngle * 2.0) * 0.03
+            : 1.12;
+        visual.root.position.set(0, floatY, 0);
+        visual.root.scale.setScalar(1.16 * snapBounce);
+        visual.tiltGroup.rotation.set(0.26, 0, 0);
+        visual.spinGroup.rotation.y = this.showcaseAngle;
+
+        const botGap = -0.22 * explode;
+        const midGap = 0.04 * explode;
+        const topGap = 0.30 * explode;
+
+        visual.tipGroup.position.set(0, botGap, 0);
+        visual.tipGroup.rotation.set(0, 0, 0);
+        visual.midGroup.position.set(0, BOTTOM_CONNECT_Y + midGap, 0);
+        visual.midGroup.rotation.set(0, 0, 0);
+        visual.topGroup.position.set(0, assembledTopY + topGap, 0);
+        visual.topGroup.rotation.set(0, 0, 0);
+
+        // 選択中の層をわずかに拡大ハイライト
+        const hi = displayMode === 'customize' ? 1.08 : 1.0;
+        visual.topGroup.scale.setScalar(highlightLayer === 'top' ? hi : 1.0);
+        visual.midGroup.scale.setScalar(highlightLayer === 'mid' ? hi : 1.0);
+        visual.tipGroup.scale.setScalar(highlightLayer === 'bottom' ? hi : 1.0);
+        continue;
+      }
+
+      // バトル表示モード
+      visual.root.visible = true;
+      visual.root.scale.setScalar(1.0);
+      visual.topGroup.scale.setScalar(1.0);
+      visual.tipGroup.scale.setScalar(1.0);
+
+      // バースト物理飛散中（動画2 00:06〜00:07：3パーツが独立放物線バウンド）
+      if (bey.isBursted && bey.burstDebris) {
+        this.attachToBurstWorldSpace(visual);
+        visual.statusRing.visible = false;
+
+        const d = bey.burstDebris;
+        visual.topGroup.position.set(d.top.pos.x, d.top.pos.y, d.top.pos.z);
+        visual.topGroup.rotation.set(d.top.rot.x, d.top.rot.y, d.top.rot.z);
+
+        visual.midGroup.position.set(d.mid.pos.x, d.mid.pos.y, d.mid.pos.z);
+        visual.midGroup.rotation.set(d.mid.rot.x, d.mid.rot.y, d.mid.rot.z);
+        visual.midGroup.scale.setScalar(1.0);
+
+        visual.tipGroup.position.set(d.bottom.pos.x, d.bottom.pos.y, d.bottom.pos.z);
+        visual.tipGroup.rotation.set(d.bottom.rot.x, d.bottom.rot.y, d.bottom.rot.z);
+        continue;
+      }
+
+      this.attachToSpinGroup(visual);
+      visual.statusRing.visible = true;
+
       const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
       const groundLift =
         Math.sin(Math.min(tiltMag, Math.PI * 0.5)) * bey.radius * 0.42;
@@ -164,53 +240,34 @@ export class BeyRenderer {
       visual.tiltGroup.rotation.set(bey.tilt.z, 0, -bey.tilt.x);
       visual.spinGroup.rotation.y = -bey.spinAngle;
 
-      // 共通接続規格に基づく3層スタッキング（またはバースト時の3層分離）
       const midStackH = getMidStackHeight(bey.heightOffset);
       const topSeatY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
 
-      if (bey.isBursted) {
-        visual.tipGroup.position.set(-0.26, 0.0, 0.18);
-        visual.tipGroup.rotation.set(0.32, 0, -0.25);
-        visual.midGroup.position.set(0.30, BOTTOM_CONNECT_Y + 0.14, -0.22);
-        visual.midGroup.rotation.set(-0.42, 0.4, 0.35);
-        visual.topGroup.position.set(0.08, topSeatY + 0.38, 0.30);
-        visual.topGroup.rotation.set(0.48, -0.3, -0.38);
-      } else {
-        visual.tipGroup.position.set(0, 0, 0);
-        visual.tipGroup.rotation.set(0, 0, 0);
-        visual.midGroup.position.set(0, BOTTOM_CONNECT_Y, 0);
-        visual.midGroup.rotation.set(0, 0, 0);
-        visual.topGroup.position.set(0, topSeatY, 0);
-        visual.topGroup.rotation.set(0, 0, 0);
-      }
+      visual.tipGroup.position.set(0, 0, 0);
+      visual.tipGroup.rotation.set(0, 0, 0);
+      visual.midGroup.position.set(0, BOTTOM_CONNECT_Y, 0);
+      visual.midGroup.rotation.set(0, 0, 0);
+      // ウイング展開ギミック発動時は中段を水平方向にダイナミック展開！
+      visual.midGroup.scale.set(bey.visualWingScale, 1.0, bey.visualWingScale);
+      visual.topGroup.position.set(0, topSeatY, 0);
+      visual.topGroup.rotation.set(0, 0, 0);
 
-      // 加速レール・床擦れ・プレイヤー識別の足元オーラリング
-      if (bey.onAccelRail) {
+      const gimmickActive =
+        bey.gimmicks.mid.activeTimer > 0 || bey.gimmicks.bottom.activeTimer > 0;
+      if (gimmickActive) {
+        visual.statusRingMaterial.opacity = 0.92;
+      } else if (bey.onAccelRail) {
         visual.statusRingMaterial.opacity = 0.85;
       } else if (bey.isScraping) {
         visual.statusRingMaterial.opacity = 0.62;
-      } else if (bey.isStopped || bey.isOut || bey.isBursted) {
+      } else if (bey.isStopped || bey.isOut) {
         visual.statusRingMaterial.opacity = 0.0;
       } else {
-        visual.statusRingMaterial.opacity = phase === 'ready' ? 0.5 : 0.25;
-      }
-
-      if (
-        phase === 'running' &&
-        !bey.isOut &&
-        !bey.isBursted &&
-        !bey.isStopped
-      ) {
-        this.appendTrailPoint(
-          visual,
-          bey.pos.x,
-          bey.pos.y + topSeatY * 0.6,
-          bey.pos.z,
-        );
+        visual.statusRingMaterial.opacity = phase === 'ready' ? 0.52 : 0.26;
       }
     }
 
-    if (phase === 'ready') {
+    if (displayMode === 'battle' && phase === 'ready') {
       const player = beys[0];
       const tiltRatio = Math.max(0, Math.min(35, playerTiltDeg)) / 35;
       const launchAngle = Math.PI * 0.52;
@@ -245,7 +302,7 @@ export class BeyRenderer {
       this.clearGroup(visual.midGroup);
       this.clearGroup(visual.topGroup);
       this.scene.remove(visual.root);
-      this.scene.remove(visual.trailLine);
+      this.scene.remove(visual.burstLayerGroup);
     }
     this.visuals.clear();
     this.scene.remove(this.launchGuideLine);
@@ -267,6 +324,18 @@ export class BeyRenderer {
     this.disposableMaterials.length = 0;
   }
 
+  private attachToSpinGroup(visual: BeyVisual): void {
+    if (!visual.inBurstWorldSpace) return;
+    visual.spinGroup.add(visual.tipGroup, visual.midGroup, visual.topGroup);
+    visual.inBurstWorldSpace = false;
+  }
+
+  private attachToBurstWorldSpace(visual: BeyVisual): void {
+    if (visual.inBurstWorldSpace) return;
+    visual.burstLayerGroup.add(visual.tipGroup, visual.midGroup, visual.topGroup);
+    visual.inBurstWorldSpace = true;
+  }
+
   private preloadAllParts(): void {
     for (const relPath of getAllPartModelPaths()) {
       this.ensureLoaded(relPath);
@@ -274,7 +343,11 @@ export class BeyRenderer {
   }
 
   private ensureLoaded(relPath: string): void {
-    if (!relPath || this.templateCache.has(relPath) || this.loadingPromises.has(relPath)) {
+    if (
+      !relPath ||
+      this.templateCache.has(relPath) ||
+      this.loadingPromises.has(relPath)
+    ) {
       return;
     }
     const url = `${import.meta.env.BASE_URL}${relPath}`;
@@ -309,7 +382,6 @@ export class BeyRenderer {
       return;
     }
 
-    // 旧メッシュを確実に破棄（AGENTS.md 4: メモリリーク防止）
     this.clearGroup(targetGroup);
     const instance = clonePreparedTemplate(template);
     targetGroup.add(instance);
@@ -331,12 +403,12 @@ export class BeyRenderer {
     const tipGroup = new THREE.Group();
     const midGroup = new THREE.Group();
     const topGroup = new THREE.Group();
+    const burstLayerGroup = new THREE.Group();
 
     root.add(tiltGroup);
     tiltGroup.add(spinGroup);
     spinGroup.add(tipGroup, midGroup, topGroup);
 
-    // プレイヤー / CPU 識別用の足元ステータスリング（パーツをどれに変えても自機が一目で分かる）
     const ringGeom = new THREE.RingGeometry(0.68, 0.78, 36);
     ringGeom.rotateX(-Math.PI / 2);
     const statusRingMaterial = new THREE.MeshBasicMaterial({
@@ -344,6 +416,7 @@ export class BeyRenderer {
       transparent: true,
       opacity: 0.45,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const statusRing = new THREE.Mesh(ringGeom, statusRingMaterial);
@@ -351,26 +424,10 @@ export class BeyRenderer {
     root.add(statusRing);
 
     this.scene.add(root);
+    this.scene.add(burstLayerGroup);
 
-    // 軌道トレイルライン
-    const trailPositions = new Float32Array(TRAIL_POINTS * 3);
-    const trailGeom = new THREE.BufferGeometry();
-    trailGeom.setAttribute(
-      'position',
-      new THREE.BufferAttribute(trailPositions, 3),
-    );
-    trailGeom.setDrawRange(0, 0);
-    const trailMat = new THREE.LineBasicMaterial({
-      color: accentHex,
-      transparent: true,
-      opacity: 0.65,
-    });
-    const trailLine = new THREE.Line(trailGeom, trailMat);
-    trailLine.frustumCulled = false;
-    this.scene.add(trailLine);
-
-    this.disposableGeometries.push(ringGeom, trailGeom);
-    this.disposableMaterials.push(statusRingMaterial, trailMat);
+    this.disposableGeometries.push(ringGeom);
+    this.disposableMaterials.push(statusRingMaterial);
 
     return {
       id,
@@ -380,53 +437,15 @@ export class BeyRenderer {
       tipGroup,
       midGroup,
       topGroup,
+      statusRing,
       statusRingMaterial,
-      trailLine,
-      trailPositions,
-      trailCount: 0,
-      lastTrailX: 0,
-      lastTrailZ: 0,
+      burstLayerGroup,
       mountedPaths: {
         top: '',
         mid: '',
         bottom: '',
       },
+      inBurstWorldSpace: false,
     };
-  }
-
-  private appendTrailPoint(
-    visual: BeyVisual,
-    x: number,
-    y: number,
-    z: number,
-  ): void {
-    if (visual.trailCount > 0) {
-      const dx = x - visual.lastTrailX;
-      const dz = z - visual.lastTrailZ;
-      if (dx * dx + dz * dz < 0.015) return;
-    }
-
-    visual.lastTrailX = x;
-    visual.lastTrailZ = z;
-
-    if (visual.trailCount < TRAIL_POINTS) {
-      const idx = visual.trailCount * 3;
-      visual.trailPositions[idx] = x;
-      visual.trailPositions[idx + 1] = y;
-      visual.trailPositions[idx + 2] = z;
-      visual.trailCount += 1;
-    } else {
-      visual.trailPositions.copyWithin(0, 3);
-      const idx = (TRAIL_POINTS - 1) * 3;
-      visual.trailPositions[idx] = x;
-      visual.trailPositions[idx + 1] = y;
-      visual.trailPositions[idx + 2] = z;
-    }
-
-    const attr = visual.trailLine.geometry.getAttribute(
-      'position',
-    ) as THREE.BufferAttribute;
-    attr.needsUpdate = true;
-    visual.trailLine.geometry.setDrawRange(0, visual.trailCount);
   }
 }

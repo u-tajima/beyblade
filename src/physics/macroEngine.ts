@@ -3,6 +3,13 @@ import {
   resolveLoadout,
   type LoadoutSelection,
 } from '../data/partsCatalog';
+import {
+  computeEffectiveModifiers,
+  createGimmickSlotState,
+  evaluateCpuGimmickAI,
+  stepGimmickTimers,
+  tryActivateGimmick,
+} from './gimmickSystem';
 import { MicroEngine } from './microEngine';
 import {
   STADIUM_CONFIG,
@@ -13,6 +20,9 @@ import type {
   BeyId,
   BeyLoadout,
   BeyState,
+  BurstDebrisState,
+  BurstPieceState,
+  GimmickSlot,
   MacroWorldState,
   PolarProfile,
   ShootParams,
@@ -31,7 +41,7 @@ const SCRAPE_TILT_RAD = 0.36;
 const MAX_ACTIVE_TILT_RAD = 0.56;
 const FALLEN_TILT_RAD = 1.24;
 const MAX_FALLEN_TILT_RAD = 1.36;
-const FINISH_OVERLAY_DELAY_SEC = 0.85;
+const FINISH_OVERLAY_DELAY_SEC = 1.05;
 const WALL_RESTITUTION = 0.76;
 
 function computeMeanRadius(profile: PolarProfile): number {
@@ -114,7 +124,81 @@ function createBeyState(
     isStopped: false,
     isBursted: false,
     fallVelY: 0,
+    gimmicks: {
+      mid: createGimmickSlotState('mid', loadout.mid.gimmickId),
+      bottom: createGimmickSlotState('bottom', loadout.bottom.gimmickId),
+    },
+    visualWingScale: 1.0,
+    burstDebris: null,
   };
+}
+
+function createBurstDebris(bey: BeyState): BurstDebrisState {
+  const baseAngle = Math.atan2(bey.vel.z, bey.vel.x) || 0;
+  const makePiece = (
+    offsetY: number,
+    angleShift: number,
+    outSpeed: number,
+    upSpeed: number,
+    spinScale: number,
+  ): BurstPieceState => {
+    const a = baseAngle + angleShift;
+    return {
+      pos: { x: bey.pos.x, y: bey.pos.y + offsetY, z: bey.pos.z },
+      vel: {
+        x: bey.vel.x * 0.35 + Math.cos(a) * outSpeed,
+        y: upSpeed,
+        z: bey.vel.z * 0.35 + Math.sin(a) * outSpeed,
+      },
+      rot: { x: bey.tilt.z, y: -bey.spinAngle, z: -bey.tilt.x },
+      rotVel: {
+        x: (Math.random() - 0.5) * 14 * spinScale,
+        y: bey.spinDir * (12 + Math.random() * 10),
+        z: (Math.random() - 0.5) * 14 * spinScale,
+      },
+    };
+  };
+
+  return {
+    top: makePiece(0.42, 0.35, 5.4, 7.6, 1.2),
+    mid: makePiece(0.24, 2.45, 4.4, 5.4, 1.0),
+    bottom: makePiece(0.08, -1.9, 3.4, 3.8, 0.9),
+  };
+}
+
+function stepBurstPiece(piece: BurstPieceState, dt: number): void {
+  piece.vel.y -= GRAVITY * dt;
+  piece.pos.x += piece.vel.x * dt;
+  piece.pos.y += piece.vel.y * dt;
+  piece.pos.z += piece.vel.z * dt;
+
+  piece.rot.x += piece.rotVel.x * dt;
+  piece.rot.y += piece.rotVel.y * dt;
+  piece.rot.z += piece.rotVel.z * dt;
+
+  const r = Math.hypot(piece.pos.x, piece.pos.z);
+  const floorY =
+    r <= STADIUM_CONFIG.bowlRadius + 0.35
+      ? getStadiumHeight(r) + 0.08
+      : STADIUM_CONFIG.pocketFloorY + 0.08;
+
+  if (piece.pos.y < floorY) {
+    piece.pos.y = floorY;
+    if (piece.vel.y < -1.1) {
+      piece.vel.y = -piece.vel.y * 0.42;
+      piece.vel.x *= 0.72;
+      piece.vel.z *= 0.72;
+      piece.rotVel.x *= 0.68;
+      piece.rotVel.z *= 0.68;
+    } else {
+      piece.vel.y = 0;
+      piece.vel.x *= 1 - 4.5 * dt;
+      piece.vel.z *= 1 - 4.5 * dt;
+      piece.rotVel.x *= 1 - 5.0 * dt;
+      piece.rotVel.y *= 1 - 4.0 * dt;
+      piece.rotVel.z *= 1 - 5.0 * dt;
+    }
+  }
 }
 
 export class MacroEngine {
@@ -197,8 +281,24 @@ export class MacroEngine {
       beys: [playerBey, cpuBey],
       result: { winner: null, finishType: 'none' },
       recentCollisions: [],
+      recentGimmicks: [],
       micro: this.microEngine.getCameraFocus(),
     };
+  }
+
+  /**
+   * プレイヤーからの任意ギミック発動（中段／下段ボタン）
+   */
+  public triggerPlayerGimmick(slot: GimmickSlot): boolean {
+    if (this.state.phase !== 'running') return false;
+    const isSlow = this.microEngine.getCameraFocus().active;
+    return tryActivateGimmick(
+      this.state.beys[0],
+      slot,
+      isSlow,
+      this.state.elapsed,
+      this.state.recentGimmicks,
+    );
   }
 
   /**
@@ -212,6 +312,7 @@ export class MacroEngine {
 
     const clampedDt = Math.min(Math.max(rawDeltaTime, 0), MAX_FRAME_DT);
     this.state.recentCollisions.length = 0;
+    this.state.recentGimmicks.length = 0;
 
     // 実時間進行（ヒットストップ解除・スロー余韻・シェイク減衰）
     this.microEngine.tickRealTime(
@@ -290,6 +391,7 @@ export class MacroEngine {
       beys: [playerBey, cpuBey],
       result: { winner: null, finishType: 'none' },
       recentCollisions: [],
+      recentGimmicks: [],
       micro: this.microEngine.getCameraFocus(),
     };
   }
@@ -297,7 +399,16 @@ export class MacroEngine {
   private stepFixed(dt: number): void {
     this.state.elapsed += dt;
 
+    // CPU の戦術ギミック判断
+    evaluateCpuGimmickAI(
+      this.state.beys[1],
+      this.microEngine.getCameraFocus().active,
+      this.state.elapsed,
+      this.state.recentGimmicks,
+    );
+
     for (const bey of this.state.beys) {
+      stepGimmickTimers(bey, dt);
       this.integrateBey(bey, dt);
     }
 
@@ -335,11 +446,12 @@ export class MacroEngine {
     }
 
     if (bey.isBursted) {
-      bey.vel.x *= 1 - 3.0 * dt;
-      bey.vel.z *= 1 - 3.0 * dt;
-      bey.pos.x += bey.vel.x * dt;
-      bey.pos.z += bey.vel.z * dt;
-      bey.pos.y = getStadiumHeight(Math.hypot(bey.pos.x, bey.pos.z));
+      if (!bey.burstDebris) {
+        bey.burstDebris = createBurstDebris(bey);
+      }
+      stepBurstPiece(bey.burstDebris.top, dt);
+      stepBurstPiece(bey.burstDebris.mid, dt);
+      stepBurstPiece(bey.burstDebris.bottom, dt);
       return;
     }
 
@@ -371,17 +483,22 @@ export class MacroEngine {
     let ax = -rx * slopeAccel;
     let az = -rz * slopeAccel;
 
+    const mods = computeEffectiveModifiers(bey);
+    const effFriction = bey.friction * mods.frictionMultiplier;
+    const effRecovery = bey.recovery * mods.recoveryMultiplier;
+    const effStaminaDrain = bey.staminaDrain * mods.staminaDrainMultiplier;
+
     // 2. 回転＋軸先摩擦＋傾きによる接線推進力（水平なら中央安定、傾くほど外周へ暴れる）
     const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
     const spinFactor = Math.min(1, bey.omega / INITIAL_OMEGA);
 
-    const driveStrength = bey.friction * spinFactor * (0.25 + tiltMag * 9.5);
+    const driveStrength = effFriction * spinFactor * (0.25 + tiltMag * 9.5);
     ax += tx * driveStrength;
     az += tz * driveStrength;
 
     // 歳差傾きによる花びら軌道のうねり（外周と中央を往復して激しい交差衝突を生む）
     if (tiltMag > 1e-4) {
-      const precessDrive = bey.friction * spinFactor * 9.0;
+      const precessDrive = effFriction * spinFactor * 9.0;
       ax += -bey.tilt.z * bey.spinDir * precessDrive;
       az += bey.tilt.x * bey.spinDir * precessDrive;
     }
@@ -396,7 +513,7 @@ export class MacroEngine {
 
     bey.onAccelRail = inRailZone;
     if (inRailZone) {
-      const railBoost = 11.0 * spinFactor * (0.5 + bey.friction);
+      const railBoost = 11.0 * spinFactor * (0.5 + effFriction);
       ax += tx * railBoost;
       az += tz * railBoost;
       // レールから中央へ一気に切れ込むエクストリームダッシュ
@@ -404,9 +521,13 @@ export class MacroEngine {
       az += -rz * 15.0 * spinFactor;
     }
 
-    // 4. 減衰（水平な低摩擦コマは中央で安定旋回し、暴れコマは花びら軌道を描く）
+    // 4. 減衰（アンカーロック中は強烈なブレーキで場外ギリギリで踏みとどまる）
     const speed = Math.hypot(bey.vel.x, bey.vel.z);
-    const linearDrag = 0.34 + bey.friction * 0.24 + (bey.isScraping ? 1.8 : 0);
+    const linearDrag =
+      0.34 +
+      effFriction * 0.24 +
+      mods.anchorBrakeDrag +
+      (bey.isScraping ? 1.8 : 0);
     const quadDrag = 0.016 * speed;
     const totalDrag = linearDrag + quadDrag;
     ax -= bey.vel.x * totalDrag;
@@ -485,7 +606,7 @@ export class MacroEngine {
         0,
         (bey.omega - COLLAPSE_OMEGA) / (INITIAL_OMEGA - COLLAPSE_OMEGA),
       );
-      const restoreK = 5.2 * bey.recovery * (0.35 + 0.65 * gyroStability);
+      const restoreK = 5.2 * effRecovery * (0.35 + 0.65 * gyroStability);
       const tiltDamp = 2.2 + 2.4 * gyroStability;
       const precessRate = 4.6 + 2.6 * (1 - gyroStability);
 
@@ -544,7 +665,7 @@ export class MacroEngine {
       bey.isScraping = finalTiltMag >= SCRAPE_TILT_RAD;
 
       // 7. 角速度 ω（スタミナ）減衰
-      const baseDrain = (1.45 + bey.friction * 0.95) * bey.staminaDrain;
+      const baseDrain = (1.45 + effFriction * 0.95) * effStaminaDrain;
       const tiltDrain = finalTiltMag * finalTiltMag * 7.2;
       const scrapeDrain = bey.isScraping ? 6.2 : 0;
       const railDrain = bey.onAccelRail ? 2.4 : 0;
