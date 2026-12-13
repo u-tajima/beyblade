@@ -67,10 +67,14 @@ export interface ShootParams {
   tiltDeg: number;
   /** 投入位置のオフセット角（ラジアン） */
   launchAngleRad: number;
-  /** 初速倍率（0.7〜1.2） */
+  /** 初速倍率（0.7〜1.3） */
   power: number;
   /** 回転方向（1: 右回転, -1: 左回転） */
   spinDir: 1 | -1;
+  /** 任意着地座標（長押し位置から直接落下させる場合） */
+  spawnPos?: Vec2;
+  /** 任意射出方向ベクトル（正規化済み、ドラッグ方向から算出） */
+  launchDir?: Vec2;
 }
 
 export interface GimmickSlotState {

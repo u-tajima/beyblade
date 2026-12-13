@@ -291,6 +291,91 @@ body {
   padding-right: calc(14px + env(safe-area-inset-right));
 }
 
+.arena-frame {
+  position: fixed;
+  inset: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom)) 8px;
+  pointer-events: none;
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  border-radius: 14px;
+  z-index: 1;
+}
+
+.shoot-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.drag-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.shoot-cue {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.shoot-cue-main {
+  font-size: 74px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: #e0f2fe;
+  text-shadow: 0 0 24px rgba(56, 189, 248, 0.9), 0 4px 14px rgba(0, 0, 0, 0.75);
+}
+
+.shoot-cue[data-stage='drop'] .shoot-cue-main {
+  font-size: 82px;
+  color: #fef08a;
+  text-shadow: 0 0 28px rgba(245, 158, 11, 0.95), 0 4px 16px rgba(0, 0, 0, 0.8);
+}
+
+.shoot-cue-main.pop {
+  animation: cuePop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes cuePop {
+  0% {
+    transform: scale(1.65);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.shoot-cue-sub {
+  padding: 5px 16px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #bae6fd;
+  background: rgba(8, 18, 36, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.shoot-cue[data-stage='drop'] .shoot-cue-sub {
+  color: #fef08a;
+  border-color: rgba(251, 191, 36, 0.85);
+}
+
 .slow-vignette {
   position: fixed;
   inset: 0;
@@ -355,12 +440,28 @@ body {
   color: #e2e8f0;
 }
 
+.vs-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 42px;
+}
+
 .gauge-vs {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.14em;
   color: #64748b;
-  padding-top: 10px;
+  padding-top: 8px;
+}
+
+.hit-counter {
+  margin-top: 2px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fbbf24;
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
 }
 
 .gauge-track {
@@ -448,14 +549,15 @@ body {
   border-color: rgba(251, 113, 133, 0.78);
 }
 
-.callout-banner[data-kind='skill'] {
+.callout-banner[data-kind='skill'],
+.callout-banner[data-kind='shoot'] {
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.85);
 }
 
 .hud-bottom {
   position: relative;
-  z-index: 2;
+  z-index: 6;
   display: flex;
   justify-content: center;
   align-items: flex-end;
@@ -464,92 +566,74 @@ body {
   margin: 0 auto;
 }
 
-.ready-panel {
-  pointer-events: auto;
+.ready-bar {
+  pointer-events: none;
   width: 100%;
-  background: linear-gradient(180deg, rgba(12, 24, 44, 0.86), rgba(8, 16, 30, 0.92));
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 16px;
-  padding: 10px 14px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
-}
-
-.ready-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
 .mini-custom-btn {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  background: rgba(14, 165, 233, 0.16);
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(10, 22, 42, 0.86);
+  backdrop-filter: blur(8px);
   color: #bae6fd;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   cursor: pointer;
 }
 
-.tilt-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tilt-visual {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tilt-readout {
-  font-size: 15px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: #38bdf8;
-  min-width: 34px;
-}
-
-.preset-group {
-  display: flex;
-  gap: 5px;
-}
-
-.preset-btn {
-  min-width: 44px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(30, 41, 59, 0.78);
-  color: #cbd5e1;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.preset-btn.active {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.28);
-  color: #f8fafc;
-}
-
-.tilt-slider {
+.ready-prompt {
   flex: 1;
-  height: 24px;
-  accent-color: #38bdf8;
-  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  background: rgba(10, 20, 38, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.prompt-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
+  animation: pulseDot 1.2s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+.ready-hint {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #e2e8f0;
+  white-space: nowrap;
 }
 
 /* バトル中下部コントローラ（動画2下部計器インスパイア） */

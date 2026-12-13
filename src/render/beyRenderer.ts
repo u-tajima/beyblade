@@ -1,11 +1,23 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getAllPartModelPaths } from '../data/partsCatalog';
-import type { BeyId, BeyState, MatchPhase } from '../physics/types';
+import { getStadiumHeight } from '../physics/stadium';
+import type { BeyId, BeyState, MatchPhase, Vec3 } from '../physics/types';
 import { graphicsConfig } from './graphicsConfig';
 
 export type RenderDisplayMode = 'customize' | 'assembling' | 'battle';
 export type HighlightLayer = 'top' | 'mid' | 'bottom';
+
+export interface ShootSequenceVisual {
+  stage: 'idle' | 'countdown' | 'drop';
+  dropPoint: Vec3;
+  /** 0 = 上空ホバリング, 1 = スタジアム面着地完了 */
+  dropProgress: number;
+  /** 0..1 カウントダウン蓄積率（回転演出用） */
+  chargeRatio: number;
+  /** ドラッグ中の射出プレビュー */
+  dragPreview: { x: number; z: number; tiltRad: number; powerRatio: number } | null;
+}
 
 /** 下段パーツ上面の接続高さ（Blender モデリング規格と一致） */
 const BOTTOM_CONNECT_Y = 0.21;
@@ -81,6 +93,10 @@ export class BeyRenderer {
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly launchGuideLine: THREE.Line;
   private readonly launchGuidePositions: Float32Array;
+  private readonly reticleGroup: THREE.Group;
+  private readonly reticleOuter: THREE.Mesh;
+  private readonly reticleInner: THREE.Mesh;
+  private readonly reticleBeam: THREE.Mesh;
   private showcaseAngle = 0;
 
   constructor(scene: THREE.Scene) {
@@ -99,27 +115,72 @@ export class BeyRenderer {
     const guideMat = new THREE.LineBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.9,
     });
     this.launchGuideLine = new THREE.Line(guideGeom, guideMat);
     this.scene.add(this.launchGuideLine);
     this.disposableGeometries.push(guideGeom);
     this.disposableMaterials.push(guideMat);
 
+    // 3,2,1,GO 用の 3D ターゲットレティクル（2重リング＋細い垂直レーザー）
+    this.reticleGroup = new THREE.Group();
+    this.reticleGroup.visible = false;
+
+    const outerGeom = new THREE.RingGeometry(0.76, 0.88, 36);
+    outerGeom.rotateX(-Math.PI / 2);
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.reticleOuter = new THREE.Mesh(outerGeom, outerMat);
+
+    const innerGeom = new THREE.RingGeometry(0.32, 0.42, 24);
+    innerGeom.rotateX(-Math.PI / 2);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.reticleInner = new THREE.Mesh(innerGeom, innerMat);
+
+    const beamGeom = new THREE.CylinderGeometry(0.03, 0.14, 2.3, 14, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.reticleBeam = new THREE.Mesh(beamGeom, beamMat);
+    this.reticleBeam.position.y = 1.15;
+
+    this.reticleGroup.add(this.reticleOuter, this.reticleInner, this.reticleBeam);
+    this.scene.add(this.reticleGroup);
+    this.disposableGeometries.push(outerGeom, innerGeom, beamGeom);
+    this.disposableMaterials.push(outerMat, innerMat, beamMat);
+
     this.preloadAllParts();
   }
 
   /**
-   * 物理状態（読み取り専用）を3層合体・分解浮遊・アセンブリ・バースト物理飛散へ反映
+   * 物理状態（読み取り専用）を3層合体・分解浮遊・アセンブリ・カウントダウンホバリング・バースト飛散へ反映
    */
   public sync(
     beys: readonly [BeyState, BeyState],
     phase: MatchPhase,
-    playerTiltDeg: number,
     displayMode: RenderDisplayMode,
     rawDt: number,
     highlightLayer: HighlightLayer,
     assembleProgress: number,
+    shootVisual: Readonly<ShootSequenceVisual>,
   ): void {
     this.showcaseAngle += rawDt * (displayMode === 'assembling' ? 9.5 : 0.75);
 
@@ -154,6 +215,7 @@ export class BeyRenderer {
 
       // カスタマイズ / アセンブリ表示モード（プレイヤーコマのみ中央に大きく浮遊表示）
       if (displayMode !== 'battle') {
+        this.reticleGroup.visible = false;
         this.attachToSpinGroup(visual);
         const isPlayer = bey.id === 'player';
         visual.root.visible = isPlayer;
@@ -232,16 +294,71 @@ export class BeyRenderer {
       this.attachToSpinGroup(visual);
       visual.statusRing.visible = true;
 
+      const midStackH = getMidStackHeight(bey.heightOffset);
+      const topSeatY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
+
+      // シュート待機中の「3-2-1 ホバリング → GO! 落下着地 → ドラッグ傾き反映」
+      if (phase === 'ready' && shootVisual.stage !== 'idle') {
+        const hoverHeight = 2.05;
+        const dropEase =
+          shootVisual.stage === 'countdown'
+            ? 0
+            : Math.min(1, shootVisual.dropProgress * shootVisual.dropProgress);
+        const yLift = hoverHeight * (1 - dropEase);
+
+        let targetX: number;
+        let targetZ: number;
+        let groundY: number;
+        if (bey.id === 'player') {
+          targetX = shootVisual.dropPoint.x;
+          targetZ = shootVisual.dropPoint.z;
+          groundY = shootVisual.dropPoint.y;
+        } else {
+          // CPU はプレイヤーの対角位置へホバリング＆同期落下
+          const pa = Math.atan2(shootVisual.dropPoint.z, shootVisual.dropPoint.x);
+          const ca = pa + Math.PI;
+          const cr = 2.25;
+          targetX = Math.cos(ca) * cr;
+          targetZ = Math.sin(ca) * cr;
+          groundY = getStadiumHeight(cr);
+        }
+
+        visual.root.position.set(targetX, groundY + yLift, targetZ);
+        if (bey.id === 'player' && shootVisual.dragPreview) {
+          const dp = shootVisual.dragPreview;
+          visual.tiltGroup.rotation.set(
+            dp.z * dp.tiltRad,
+            0,
+            -dp.x * dp.tiltRad,
+          );
+        } else {
+          visual.tiltGroup.rotation.set(0, 0, 0);
+        }
+        const spinPreviewRate =
+          shootVisual.stage === 'countdown'
+            ? 3.0 + shootVisual.chargeRatio * 14.0
+            : 24.0;
+        visual.spinGroup.rotation.y -= rawDt * spinPreviewRate;
+
+        visual.tipGroup.position.set(0, 0, 0);
+        visual.tipGroup.rotation.set(0, 0, 0);
+        visual.midGroup.position.set(0, BOTTOM_CONNECT_Y, 0);
+        visual.midGroup.rotation.set(0, 0, 0);
+        visual.midGroup.scale.set(1, 1, 1);
+        visual.topGroup.position.set(0, topSeatY, 0);
+        visual.topGroup.rotation.set(0, 0, 0);
+        visual.statusRingMaterial.opacity = 0.65;
+        continue;
+      }
+
       const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
       const groundLift =
         Math.sin(Math.min(tiltMag, Math.PI * 0.5)) * bey.radius * 0.42;
 
       visual.root.position.set(bey.pos.x, bey.pos.y + groundLift, bey.pos.z);
       visual.tiltGroup.rotation.set(bey.tilt.z, 0, -bey.tilt.x);
-      visual.spinGroup.rotation.y = -bey.spinAngle;
-
-      const midStackH = getMidStackHeight(bey.heightOffset);
-      const topSeatY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
+      visual.spinGroup.rotation.y =
+        phase === 'ready' ? this.showcaseAngle : -bey.spinAngle;
 
       visual.tipGroup.position.set(0, 0, 0);
       visual.tipGroup.rotation.set(0, 0, 0);
@@ -267,31 +384,37 @@ export class BeyRenderer {
       }
     }
 
-    if (displayMode === 'battle' && phase === 'ready') {
-      const player = beys[0];
-      const tiltRatio = Math.max(0, Math.min(35, playerTiltDeg)) / 35;
-      const launchAngle = Math.PI * 0.52;
-      const tx = -Math.sin(launchAngle);
-      const tz = Math.cos(launchAngle);
-      const rx = -Math.cos(launchAngle);
-      const rz = -Math.sin(launchAngle);
+    // ターゲットレティクルとドラッグ射出ラインの更新
+    if (displayMode === 'battle' && phase === 'ready' && shootVisual.stage !== 'idle') {
+      const dp = shootVisual.dropPoint;
+      this.reticleGroup.visible = true;
+      this.reticleGroup.position.set(dp.x, dp.y + 0.04, dp.z);
 
-      const len = 1.6 + tiltRatio * 1.6;
-      const dirX =
-        tx * (0.65 + tiltRatio * 0.35) + rx * (0.45 - tiltRatio * 0.32);
-      const dirZ =
-        tz * (0.65 + tiltRatio * 0.35) + rz * (0.45 - tiltRatio * 0.32);
-      const dirInv = 1 / Math.hypot(dirX, dirZ);
+      const pulse =
+        shootVisual.stage === 'countdown'
+          ? 1.12 - shootVisual.chargeRatio * 0.28
+          : 0.92;
+      this.reticleOuter.scale.setScalar(pulse);
+      this.reticleOuter.rotation.z += rawDt * 2.4;
+      this.reticleInner.rotation.z -= rawDt * 3.8;
+      this.reticleBeam.visible = shootVisual.stage === 'countdown';
 
-      this.launchGuidePositions[0] = player.pos.x;
-      this.launchGuidePositions[1] = player.pos.y + 0.24;
-      this.launchGuidePositions[2] = player.pos.z;
-      this.launchGuidePositions[3] = player.pos.x + dirX * dirInv * len;
-      this.launchGuidePositions[4] = player.pos.y + 0.24;
-      this.launchGuidePositions[5] = player.pos.z + dirZ * dirInv * len;
-      this.launchGuideLine.geometry.attributes.position.needsUpdate = true;
-      this.launchGuideLine.visible = true;
+      if (shootVisual.stage === 'drop' && shootVisual.dragPreview) {
+        const drag = shootVisual.dragPreview;
+        const len = 1.1 + drag.powerRatio * 2.4;
+        this.launchGuidePositions[0] = dp.x;
+        this.launchGuidePositions[1] = dp.y + 0.28;
+        this.launchGuidePositions[2] = dp.z;
+        this.launchGuidePositions[3] = dp.x + drag.x * len;
+        this.launchGuidePositions[4] = dp.y + 0.28;
+        this.launchGuidePositions[5] = dp.z + drag.z * len;
+        this.launchGuideLine.geometry.attributes.position.needsUpdate = true;
+        this.launchGuideLine.visible = true;
+      } else {
+        this.launchGuideLine.visible = false;
+      }
     } else {
+      this.reticleGroup.visible = false;
       this.launchGuideLine.visible = false;
     }
   }
@@ -306,6 +429,7 @@ export class BeyRenderer {
     }
     this.visuals.clear();
     this.scene.remove(this.launchGuideLine);
+    this.scene.remove(this.reticleGroup);
 
     for (const template of this.templateCache.values()) {
       disposeObjectSubtree(template);

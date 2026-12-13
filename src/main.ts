@@ -1,16 +1,19 @@
 import './style.css';
 import { getDefaultSelection, type LoadoutSelection } from './data/partsCatalog';
 import { MacroEngine, MAX_FRAME_DT } from './physics/macroEngine';
+import { getStadiumHeight } from './physics/stadium';
+import type { Vec3 } from './physics/types';
 import {
   BeyRenderer,
   type HighlightLayer,
   type RenderDisplayMode,
+  type ShootSequenceVisual,
 } from './render/beyRenderer';
 import { CameraDirector } from './render/cameraDirector';
 import { SceneManager } from './render/sceneManager';
 import { VfxManager } from './render/vfxManager';
 import { CustomizeOverlay } from './ui/customize';
-import { Hud } from './ui/hud';
+import { Hud, type ShootHudState } from './ui/hud';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) {
@@ -19,6 +22,13 @@ if (!app) {
 
 const ASSEMBLE_DURATION_SEC = 1.25;
 const ASSEMBLE_SNAP_RATIO = 0.52;
+
+// 3, 2, 1, GO!, シュート!! のタイミング定数
+const COUNTDOWN_STEP_SEC = 0.52;
+const COUNTDOWN_TOTAL_SEC = COUNTDOWN_STEP_SEC * 3; // 1.56s で GO!
+const DROP_FALL_DURATION_SEC = 0.2;
+const DROP_WINDOW_MAX_SEC = 0.85;
+const AUTO_LAUNCH_DRAG_PX = 140;
 
 const engine = new MacroEngine();
 const sceneManager = new SceneManager(app);
@@ -33,15 +43,129 @@ let assembleTimer = 0;
 let assembleSnapped = false;
 let burstExplodedFlags: [boolean, boolean] = [false, false];
 
+// 長押し 3-2-1-GO & ドラッグシュート状態
+let activePointerId: number | null = null;
+let shootStage: 'idle' | 'countdown' | 'drop' = 'idle';
+let countdownTimer = 0;
+let dropTimer = 0;
+let dropLanded = false;
+let dropPoint: Vec3 = { x: 0, y: getStadiumHeight(2.6), z: 2.6 };
+let holdScreen = { x: 0, y: 0 };
+let dragAnchorScreen = { x: 0, y: 0 };
+let dragCurrentScreen = { x: 0, y: 0 };
+let dragStartedTime = 0;
+let hasMovedInDrop = false;
+
+function resetShootSequence(): void {
+  activePointerId = null;
+  shootStage = 'idle';
+  countdownTimer = 0;
+  dropTimer = 0;
+  dropLanded = false;
+  hasMovedInDrop = false;
+}
+
+/**
+ * コンマ数秒のドラッグベクトルから射出方向・傾き角・シュートパワーを算出
+ */
+function computeDragLaunchParams(): {
+  tiltDeg: number;
+  power: number;
+  launchDir: { x: number; z: number };
+  tiltRad: number;
+  powerRatio: number;
+  isPerfect: boolean;
+} {
+  const dx = dragCurrentScreen.x - dragAnchorScreen.x;
+  const dy = dragCurrentScreen.y - dragAnchorScreen.y;
+  const dist = Math.hypot(dx, dy);
+  const dur = Math.max(0.06, (performance.now() - dragStartedTime) / 1000);
+  const speedPx = dist / dur;
+
+  // ドラッグ距離と速さからシュートパワー（0.82〜1.24）を算出
+  const distScore = Math.min(1, dist / 150);
+  const speedScore = Math.min(1, speedPx / 1200);
+  const powerRatio = Math.min(1, distScore * 0.55 + speedScore * 0.45);
+  const power = 0.82 + powerRatio * 0.42;
+
+  // 下向きドラッグからの左右オフセット角がそのままシュート傾き（0°〜32°）になる
+  // 真下に引く → 水平安定（傾き小）、斜め下に払う → 傾斜アタック（花びら/外周レール）
+  const lateralRatio = Math.min(1, Math.abs(dx) / Math.max(36, Math.abs(dy) + 28));
+  const tiltDeg = Math.round(
+    Math.min(34, 4 + lateralRatio * 24 + powerRatio * 6),
+  );
+  const tiltRad = (tiltDeg * Math.PI) / 180;
+
+  // 画面ドラッグをスタジアム XZ 方向の射出ベクトルへ変換
+  // 下方向 (dy > 0) に引いた場合、中心やや斜め前（攻撃軌道）へ押し出し、左右の払いで向きが変わる
+  let dirX: number;
+  let dirZ: number;
+  if (dist > 14) {
+    // ワインダーを下に引くほど、ドロップ位置から中心＆周回方向へ鋭く射出
+    const normDx = dx / dist;
+    const normDy = dy / dist;
+    const toCenterX = -dropPoint.x;
+    const toCenterZ = -dropPoint.z;
+    const rLen = Math.max(1e-4, Math.hypot(toCenterX, toCenterZ));
+    const cx = toCenterX / rLen;
+    const cz = toCenterZ / rLen;
+    const tx = -cz;
+    const tz = cx;
+
+    // 下に引く量で中心推進、左右の払いで接線/横方向への角度制御
+    const downPull = Math.max(0.2, normDy);
+    dirX = cx * (0.75 * downPull) + tx * (0.45 + normDx * 0.85) + normDx * 0.45;
+    dirZ = cz * (0.75 * downPull) + tz * (0.45 + normDx * 0.85) - normDy * 0.25;
+  } else {
+    const rLen = Math.max(1e-4, Math.hypot(dropPoint.x, dropPoint.z));
+    dirX = -dropPoint.z / rLen - (dropPoint.x / rLen) * 0.55;
+    dirZ = dropPoint.x / rLen - (dropPoint.z / rLen) * 0.55;
+  }
+
+  const dLen = Math.max(1e-4, Math.hypot(dirX, dirZ));
+  return {
+    tiltDeg,
+    power,
+    launchDir: { x: dirX / dLen, z: dirZ / dLen },
+    tiltRad,
+    powerRatio,
+    isPerfect: powerRatio >= 0.72 && dy > 45,
+  };
+}
+
+function executeShootFromDrop(): void {
+  const params = computeDragLaunchParams();
+  const spawnPos = { x: dropPoint.x, z: dropPoint.z };
+
+  vfxManager.clearTrails();
+  vfxManager.spawnShootLaunchVfx(dropPoint, params.isPerfect);
+  burstExplodedFlags = [false, false];
+
+  engine.launch(params.tiltDeg, currentSelection, {
+    spawnPos,
+    launchDir: params.launchDir,
+    power: params.power,
+  });
+
+  const label = params.isPerfect
+    ? 'PERFECT SHOOT!!'
+    : params.powerRatio >= 0.35
+      ? 'GO SHOOT!!'
+      : 'シュート!!';
+  hud.flashShootCallout(label, params.isPerfect);
+  resetShootSequence();
+}
+
 const customizeOverlay = new CustomizeOverlay(app, currentSelection, {
   onSelectionChange: (selection, activeLayer) => {
     currentSelection = selection;
     highlightLayer = activeLayer;
-    engine.setReadyPreview(hud.getTiltDeg(), currentSelection);
+    engine.setReadyPreview(14, currentSelection);
   },
   onConfirmAssemble: (selection) => {
     currentSelection = selection;
-    engine.resetToReady(hud.getTiltDeg(), currentSelection);
+    resetShootSequence();
+    engine.resetToReady(14, currentSelection);
     appMode = 'assembling';
     assembleTimer = 0;
     assembleSnapped = false;
@@ -52,27 +176,69 @@ const customizeOverlay = new CustomizeOverlay(app, currentSelection, {
 });
 
 const hud = new Hud(app, {
-  onTiltChange: (tiltDeg) => {
-    engine.setReadyPreview(tiltDeg, currentSelection);
+  onFieldPointerDown: (clientX, clientY, pointerId) => {
+    if (appMode !== 'battle' || engine.getState().phase !== 'ready') return;
+    if (shootStage !== 'idle') return;
+
+    activePointerId = pointerId;
+    shootStage = 'countdown';
+    countdownTimer = 0;
+    dropTimer = 0;
+    dropLanded = false;
+    hasMovedInDrop = false;
+    holdScreen = { x: clientX, y: clientY };
+    dragAnchorScreen = { x: clientX, y: clientY };
+    dragCurrentScreen = { x: clientX, y: clientY };
+    dropPoint = sceneManager.screenToStadiumPoint(clientX, clientY);
   },
-  onShoot: (tiltDeg) => {
-    vfxManager.clearTrails();
-    burstExplodedFlags = [false, false];
-    engine.launch(tiltDeg, currentSelection);
+  onFieldPointerMove: (clientX, clientY, pointerId) => {
+    if (activePointerId !== pointerId) return;
+
+    if (shootStage === 'countdown') {
+      holdScreen = { x: clientX, y: clientY };
+      dropPoint = sceneManager.screenToStadiumPoint(clientX, clientY);
+    } else if (shootStage === 'drop') {
+      dragCurrentScreen = { x: clientX, y: clientY };
+      const dist = Math.hypot(
+        dragCurrentScreen.x - dragAnchorScreen.x,
+        dragCurrentScreen.y - dragAnchorScreen.y,
+      );
+      if (dist > 8) {
+        hasMovedInDrop = true;
+      }
+      // 大きく素早く下へドラッグしきったら指を離す前でもスパッと発射！
+      const dy = dragCurrentScreen.y - dragAnchorScreen.y;
+      if (dist >= AUTO_LAUNCH_DRAG_PX && dy > 60 && dropTimer >= 0.14) {
+        executeShootFromDrop();
+      }
+    }
+  },
+  onFieldPointerUp: (clientX, clientY, pointerId) => {
+    if (activePointerId !== pointerId) return;
+
+    if (shootStage === 'countdown') {
+      // 3-2-1 カウント途中で指を離した場合はキャンセルして待機へ戻す
+      resetShootSequence();
+    } else if (shootStage === 'drop') {
+      dragCurrentScreen = { x: clientX, y: clientY };
+      executeShootFromDrop();
+    }
   },
   onGimmickTrigger: (slot) => {
     engine.triggerPlayerGimmick(slot);
   },
   onReset: () => {
+    resetShootSequence();
     vfxManager.clearTrails();
     burstExplodedFlags = [false, false];
-    engine.resetToReady(hud.getTiltDeg(), currentSelection);
+    engine.resetToReady(14, currentSelection);
     cameraDirector.snapToOverview();
   },
   onOpenCustomize: () => {
+    resetShootSequence();
     vfxManager.clearTrails();
     burstExplodedFlags = [false, false];
-    engine.resetToReady(hud.getTiltDeg(), currentSelection);
+    engine.resetToReady(14, currentSelection);
     appMode = 'customize';
     hud.setVisible(false);
     customizeOverlay.setAssembleBannerVisible(false);
@@ -81,7 +247,6 @@ const hud = new Hud(app, {
   },
 });
 
-// 初期状態：カスタマイズ画面（3層分解浮遊）
 customizeOverlay.setVisible(true);
 hud.setVisible(false);
 cameraDirector.snapToCustomize();
@@ -136,6 +301,33 @@ const animate = (now: number): void => {
     vfxManager.updateAssembleEffect(false, 0, { x: 0, y: 0, z: 0 }, false);
   }
 
+  // バトル待機中の 3, 2, 1, GO! カウントダウン＆落下進行
+  if (appMode === 'battle' && engine.getState().phase === 'ready') {
+    if (shootStage === 'countdown') {
+      countdownTimer += rawDt;
+      if (countdownTimer >= COUNTDOWN_TOTAL_SEC) {
+        // GO! 突入：抑えていた地点へベイが落下開始＆ドラッグ受付オープン
+        shootStage = 'drop';
+        dropTimer = 0;
+        dropLanded = false;
+        hasMovedInDrop = false;
+        dragAnchorScreen = { ...holdScreen };
+        dragCurrentScreen = { ...holdScreen };
+        dragStartedTime = now;
+      }
+    } else if (shootStage === 'drop') {
+      dropTimer += rawDt;
+      if (!dropLanded && dropTimer >= DROP_FALL_DURATION_SEC) {
+        dropLanded = true;
+        vfxManager.spawnDropLandingVfx(dropPoint);
+      }
+      if (dropTimer >= DROP_WINDOW_MAX_SEC) {
+        // 受付時間経過時は現在のドラッグ状態で自動シュート（操作不能防止）
+        executeShootFromDrop();
+      }
+    }
+  }
+
   if (appMode === 'battle') {
     engine.update(rawDt);
   }
@@ -149,7 +341,6 @@ const animate = (now: number): void => {
     if (world.recentGimmicks.length > 0) {
       vfxManager.spawnGimmickVfx(world.recentGimmicks);
     }
-    // バースト発生の瞬間に爆発VFXを1回だけ炸裂させる
     for (let i = 0; i < 2; i += 1) {
       const bey = world.beys[i];
       if (bey.isBursted && !burstExplodedFlags[i]) {
@@ -162,6 +353,12 @@ const animate = (now: number): void => {
       }
     }
   }
+
+  const accelActive =
+    appMode === 'battle' &&
+    world.phase === 'running' &&
+    (world.beys[0].onAccelRail || world.beys[1].onAccelRail);
+  sceneManager.updateArena(rawDt, accelActive);
 
   const vfxScale =
     appMode !== 'battle'
@@ -176,18 +373,66 @@ const animate = (now: number): void => {
   );
   vfxManager.update(rawDt * vfxScale);
 
+  // シュート演出用スナップショットを構築（描画層・HUDへ読み取り専用で渡す）
+  let cueText = '';
+  if (shootStage === 'countdown') {
+    const step = Math.floor(countdownTimer / COUNTDOWN_STEP_SEC);
+    cueText = step === 0 ? '3' : step === 1 ? '2' : '1';
+  } else if (shootStage === 'drop') {
+    cueText = 'GO!';
+  }
+
+  let dragPreview: ShootSequenceVisual['dragPreview'] = null;
+  let dragLine: ShootHudState['dragLine'] = null;
+  if (shootStage === 'drop' && hasMovedInDrop) {
+    const dp = computeDragLaunchParams();
+    dragPreview = {
+      x: dp.launchDir.x,
+      z: dp.launchDir.z,
+      tiltRad: dp.tiltRad,
+      powerRatio: dp.powerRatio,
+    };
+    dragLine = {
+      x1: dragAnchorScreen.x,
+      y1: dragAnchorScreen.y,
+      x2: dragCurrentScreen.x,
+      y2: dragCurrentScreen.y,
+      power: dp.powerRatio,
+    };
+  }
+
+  const shootVisual: ShootSequenceVisual = {
+    stage: shootStage,
+    dropPoint,
+    dropProgress:
+      shootStage === 'drop'
+        ? Math.min(1, dropTimer / DROP_FALL_DURATION_SEC)
+        : 0,
+    chargeRatio:
+      shootStage === 'countdown'
+        ? Math.min(1, countdownTimer / COUNTDOWN_TOTAL_SEC)
+        : 1,
+    dragPreview,
+  };
+
+  const shootHud: ShootHudState = {
+    stage: shootStage,
+    cueText,
+    dragLine,
+  };
+
   cameraDirector.update(rawDt, appMode, world.micro, assembleProgress);
   beyRenderer.sync(
     world.beys,
     world.phase,
-    hud.getTiltDeg(),
     appMode,
     rawDt,
     highlightLayer,
     assembleProgress,
+    shootVisual,
   );
   if (appMode === 'battle') {
-    hud.sync(world, rawDt);
+    hud.sync(world, rawDt, shootHud);
   }
   sceneManager.render();
 };

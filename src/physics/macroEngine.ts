@@ -59,30 +59,68 @@ function createBeyState(
   const tiltRad = (Math.max(0, Math.min(35, shoot.tiltDeg)) * Math.PI) / 180;
   const tiltRatio = tiltRad / ((35 * Math.PI) / 180);
 
-  // CPU は中央〜内周へ素早く陣取り、Player は角度に応じた軌道（水平中央/花びら横断/外周レール突撃）を描く
-  const spawnR =
-    id === 'cpu' ? 1.85 + tiltRatio * 0.55 : 2.3 + tiltRatio * 1.9;
-  const x = Math.cos(shoot.launchAngleRad) * spawnR;
-  const z = Math.sin(shoot.launchAngleRad) * spawnR;
+  let x: number;
+  let z: number;
+  let launchAngle = shoot.launchAngleRad;
+
+  if (shoot.spawnPos) {
+    // スタジアム内の安全な範囲へクランプ
+    const rawR = Math.hypot(shoot.spawnPos.x, shoot.spawnPos.z);
+    const maxSpawnR = STADIUM_CONFIG.bowlRadius - 1.5;
+    if (rawR > maxSpawnR && rawR > 1e-4) {
+      x = (shoot.spawnPos.x / rawR) * maxSpawnR;
+      z = (shoot.spawnPos.z / rawR) * maxSpawnR;
+    } else if (rawR < 0.75) {
+      // 中心ど真ん中すぎる場合はわずかにオフセット
+      const a = rawR > 1e-4 ? Math.atan2(shoot.spawnPos.z, shoot.spawnPos.x) : Math.PI * 0.5;
+      x = Math.cos(a) * 0.75;
+      z = Math.sin(a) * 0.75;
+    } else {
+      x = shoot.spawnPos.x;
+      z = shoot.spawnPos.z;
+    }
+    launchAngle = Math.atan2(z, x);
+  } else {
+    const spawnR =
+      id === 'cpu' ? 1.85 + tiltRatio * 0.55 : 2.3 + tiltRatio * 1.9;
+    x = Math.cos(launchAngle) * spawnR;
+    z = Math.sin(launchAngle) * spawnR;
+  }
+
+  const spawnR = Math.hypot(x, z);
   const y = getStadiumHeight(spawnR);
 
-  const tx = -Math.sin(shoot.launchAngleRad) * shoot.spinDir;
-  const tz = Math.cos(shoot.launchAngleRad) * shoot.spinDir;
+  const tx = -Math.sin(launchAngle) * shoot.spinDir;
+  const tz = Math.cos(launchAngle) * shoot.spinDir;
+  const rx = -Math.cos(launchAngle);
+  const rz = -Math.sin(launchAngle);
 
-  const rx = -Math.cos(shoot.launchAngleRad);
-  const rz = -Math.sin(shoot.launchAngleRad);
+  let vx: number;
+  let vz: number;
+  if (shoot.launchDir) {
+    const dLen = Math.hypot(shoot.launchDir.x, shoot.launchDir.z);
+    const dx = dLen > 1e-4 ? shoot.launchDir.x / dLen : tx;
+    const dz = dLen > 1e-4 ? shoot.launchDir.z / dLen : tz;
+    // ドラッグの強さと角度に応じて射出方向へ勢いよく初速を与える＋自然な周回成分を少しブレンド
+    const launchSpeed = (3.8 + tiltRatio * 4.8) * shoot.power;
+    const swirlBias = 1.45 * shoot.power;
+    vx = dx * launchSpeed + tx * swirlBias;
+    vz = dz * launchSpeed + tz * swirlBias;
+  } else {
+    const tangentSpeed =
+      id === 'cpu'
+        ? (1.2 + tiltRatio * 1.6) * shoot.power
+        : (1.5 + tiltRatio * 4.8) * shoot.power;
+    const inwardSpeed =
+      id === 'cpu'
+        ? (2.6 - tiltRatio * 0.4) * shoot.power
+        : (3.2 - tiltRatio * 0.9) * shoot.power;
+    vx = tx * tangentSpeed + rx * inwardSpeed;
+    vz = tz * tangentSpeed + rz * inwardSpeed;
+  }
 
-  const tangentSpeed =
-    id === 'cpu'
-      ? (1.2 + tiltRatio * 1.6) * shoot.power
-      : (1.5 + tiltRatio * 4.8) * shoot.power;
-  const inwardSpeed =
-    id === 'cpu'
-      ? (2.6 - tiltRatio * 0.4) * shoot.power
-      : (3.2 - tiltRatio * 0.9) * shoot.power;
-
-  const initialTiltAngle = shoot.launchAngleRad + 0.5;
-  const initialOmega = INITIAL_OMEGA * (0.94 + 0.12 * shoot.power);
+  const initialTiltAngle = launchAngle + 0.5;
+  const initialOmega = INITIAL_OMEGA * (0.9 + 0.16 * shoot.power);
   const meanRadius = computeMeanRadius(loadout.top.profile);
 
   return {
@@ -103,10 +141,7 @@ function createBeyState(
       bottom: loadout.bottom.modelPath,
     },
     pos: { x, y, z },
-    vel: {
-      x: tx * tangentSpeed + rx * inwardSpeed,
-      z: tz * tangentSpeed + rz * inwardSpeed,
-    },
+    vel: { x: vx, z: vz },
     spinAngle: 0,
     omega: initialOmega,
     maxOmega: initialOmega,
@@ -244,11 +279,16 @@ export class MacroEngine {
   }
 
   /**
-   * シュート実行してバトル開始
+   * シュート実行してバトル開始（任意ドロップ座標＆ドラッグ射出ベクトル対応）
    */
   public launch(
     playerTiltDeg: number,
     playerSelection: LoadoutSelection = getDefaultSelection('player'),
+    customShoot?: {
+      spawnPos?: { x: number; z: number };
+      launchDir?: { x: number; z: number };
+      power?: number;
+    },
   ): void {
     this.accumulator = 0;
     this.pendingFinishTimer = -1;
@@ -256,7 +296,6 @@ export class MacroEngine {
 
     const cpuTiltDeg = 4 + Math.random() * 10;
     const playerLaunchAngle = Math.PI * 0.52 + (Math.random() - 0.5) * 0.14;
-    const cpuLaunchAngle = -Math.PI * 0.45 + (Math.random() - 0.5) * 0.14;
 
     const playerBey = createBeyState(
       'player',
@@ -264,15 +303,26 @@ export class MacroEngine {
       {
         tiltDeg: playerTiltDeg,
         launchAngleRad: playerLaunchAngle,
-        power: 1.0,
+        power: customShoot?.power ?? 1.0,
         spinDir: 1,
+        spawnPos: customShoot?.spawnPos,
+        launchDir: customShoot?.launchDir,
       },
     );
+
+    // CPU はプレイヤー着地位置の反対側へ安全距離を保って配置
+    const pAngle = Math.atan2(playerBey.pos.z, playerBey.pos.x);
+    const cpuLaunchAngle = pAngle + Math.PI + (Math.random() - 0.5) * 0.45;
+    const cpuSpawnR = 2.1 + Math.random() * 0.5;
     const cpuBey = createBeyState('cpu', resolveLoadout(this.cpuSelection), {
       tiltDeg: cpuTiltDeg,
       launchAngleRad: cpuLaunchAngle,
       power: 0.96 + Math.random() * 0.06,
       spinDir: 1,
+      spawnPos: {
+        x: Math.cos(cpuLaunchAngle) * cpuSpawnR,
+        z: Math.sin(cpuLaunchAngle) * cpuSpawnR,
+      },
     });
 
     this.state = {

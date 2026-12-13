@@ -6,19 +6,22 @@ import type {
   MicroContactKind,
 } from '../physics/types';
 
+export interface ShootHudState {
+  stage: 'idle' | 'countdown' | 'drop';
+  /** カウントダウンテキスト ('3' | '2' | '1' | 'GO!' | '') */
+  cueText: string;
+  /** ドラッグ描画用スクリーン座標（GO! 以降の引き抜き可視化） */
+  dragLine: { x1: number; y1: number; x2: number; y2: number; power: number } | null;
+}
+
 export interface HudCallbacks {
-  onTiltChange: (tiltDeg: number) => void;
-  onShoot: (tiltDeg: number) => void;
+  onFieldPointerDown: (clientX: number, clientY: number, pointerId: number) => void;
+  onFieldPointerMove: (clientX: number, clientY: number, pointerId: number) => void;
+  onFieldPointerUp: (clientX: number, clientY: number, pointerId: number) => void;
   onGimmickTrigger: (slot: GimmickSlot) => void;
   onReset: () => void;
   onOpenCustomize: () => void;
 }
-
-const PRESET_TILTS = [
-  { deg: 0, label: '0°' },
-  { deg: 16, label: '16°' },
-  { deg: 30, label: '30°' },
-] as const;
 
 const IMPACT_LABELS: Record<MicroContactKind, string> = {
   clash: 'CLASH',
@@ -35,19 +38,25 @@ const FINISH_BANNER_JA: Record<string, string> = {
 
 export class Hud {
   private readonly root: HTMLDivElement;
+  private readonly shootPad: HTMLDivElement;
+  private readonly dragSvg: SVGSVGElement;
+  private readonly dragLineEl: SVGLineElement;
+  private readonly dragAnchorCircle: SVGCircleElement;
+  private readonly dragTipCircle: SVGCircleElement;
+  private readonly shootCue: HTMLDivElement;
+  private readonly shootCueMain: HTMLDivElement;
+  private readonly shootCueSub: HTMLDivElement;
+
   private readonly slowVignette: HTMLDivElement;
   private readonly calloutBanner: HTMLDivElement;
+  private readonly hitCounterEl: HTMLDivElement;
   private readonly playerFill: HTMLDivElement;
   private readonly cpuFill: HTMLDivElement;
   private readonly playerBurstFill: HTMLDivElement;
   private readonly cpuBurstFill: HTMLDivElement;
 
-  private readonly readyPanel: HTMLDivElement;
-  private readonly openCustomBtn: HTMLButtonElement;
-  private readonly tiltSlider: HTMLInputElement;
-  private readonly tiltReadout: HTMLSpanElement;
-  private readonly tiltIcon: SVGSVGElement;
-  private readonly presetButtons: HTMLButtonElement[] = [];
+  private readonly readyBar: HTMLDivElement;
+  private readonly readyHint: HTMLSpanElement;
 
   private readonly battleControls: HTMLDivElement;
   private readonly rpmArc: SVGCircleElement;
@@ -62,18 +71,39 @@ export class Hud {
   private readonly resultFinishText: HTMLDivElement;
   private readonly resultWinnerText: HTMLDivElement;
 
-  private currentTiltDeg = 16;
   private lastPhase: MacroWorldState['phase'] | null = null;
+  private lastCueText = '';
   private gimmickCalloutTimer = 0;
   private gimmickCalloutText = '';
-  private gimmickCalloutJust = false;
+  private gimmickCalloutKind: 'skill' | 'just' | 'shoot' = 'skill';
+  private totalHits = 0;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
     this.root = document.createElement('div');
     this.root.className = 'hud-root hidden';
 
     this.root.innerHTML = `
+      <div class="arena-frame" aria-hidden="true"></div>
       <div class="slow-vignette" data-role="slow-vignette"></div>
+
+      <div class="shoot-pad" data-role="shoot-pad"></div>
+
+      <svg class="drag-overlay hidden" data-role="drag-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="shootDragGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#fbbf24" />
+          </linearGradient>
+        </defs>
+        <line class="drag-line" data-role="drag-line" x1="0" y1="0" x2="0" y2="0" stroke="url(#shootDragGrad)" stroke-width="5" stroke-linecap="round" />
+        <circle class="drag-anchor" data-role="drag-anchor" cx="0" cy="0" r="14" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+        <circle class="drag-tip" data-role="drag-tip" cx="0" cy="0" r="9" fill="#fbbf24" />
+      </svg>
+
+      <div class="shoot-cue hidden" data-role="shoot-cue">
+        <div class="shoot-cue-main" data-role="shoot-cue-main">3</div>
+        <div class="shoot-cue-sub" data-role="shoot-cue-sub">HOLD</div>
+      </div>
 
       <header class="hud-top">
         <div class="gauge-group gauge-player">
@@ -88,7 +118,10 @@ export class Hud {
             <div class="burst-fill burst-player" data-role="player-burst"></div>
           </div>
         </div>
-        <div class="gauge-vs">VS</div>
+        <div class="vs-stack">
+          <div class="gauge-vs">VS</div>
+          <div class="hit-counter hidden" data-role="hit-counter">HIT 0</div>
+        </div>
         <div class="gauge-group gauge-cpu">
           <div class="gauge-head gauge-head-right">
             <span class="gauge-label">CPU</span>
@@ -117,42 +150,18 @@ export class Hud {
       </div>
 
       <footer class="hud-bottom">
-        <div class="ready-panel" data-role="ready-panel">
-          <div class="ready-top-bar">
-            <button type="button" class="mini-custom-btn" data-role="open-custom-btn">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span>CUSTOM</span>
-            </button>
-            <div class="preset-group" data-role="preset-group"></div>
-          </div>
-          <div class="tilt-row">
-            <div class="tilt-visual">
-              <svg class="tilt-svg" data-role="tilt-icon" viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
-                <line x1="6" y1="30" x2="30" y2="30" stroke="rgba(148,163,184,0.45)" stroke-width="2" stroke-linecap="round" />
-                <g data-role="tilt-group">
-                  <ellipse cx="18" cy="14" rx="11" ry="3.5" fill="#38bdf8" />
-                  <polygon points="14,17 22,17 18,28" fill="#f59e0b" />
-                </g>
-              </svg>
-              <span class="tilt-readout" data-role="tilt-readout">16°</span>
-            </div>
-            <input
-              type="range"
-              class="tilt-slider"
-              data-role="tilt-slider"
-              min="0"
-              max="35"
-              step="1"
-              value="16"
-              aria-label="Shoot tilt angle"
-            />
-          </div>
-          <button type="button" class="confirm-btn shoot-btn" data-role="shoot-btn">
-            GO SHOOT
+        <div class="ready-bar" data-role="ready-bar">
+          <button type="button" class="mini-custom-btn" data-role="open-custom-btn">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>CUSTOM</span>
           </button>
+          <div class="ready-prompt">
+            <span class="prompt-pulse" aria-hidden="true"></span>
+            <span class="ready-hint" data-role="ready-hint">スタジアム長押し → GOで下へ弾く</span>
+          </div>
         </div>
 
         <div class="battle-controls hidden" data-role="battle-controls">
@@ -205,18 +214,25 @@ export class Hud {
 
     container.appendChild(this.root);
 
+    this.shootPad = this.mustQuery<HTMLDivElement>('[data-role="shoot-pad"]');
+    this.dragSvg = this.mustQuery<SVGSVGElement>('[data-role="drag-svg"]');
+    this.dragLineEl = this.mustQuery<SVGLineElement>('[data-role="drag-line"]');
+    this.dragAnchorCircle = this.mustQuery<SVGCircleElement>('[data-role="drag-anchor"]');
+    this.dragTipCircle = this.mustQuery<SVGCircleElement>('[data-role="drag-tip"]');
+    this.shootCue = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue"]');
+    this.shootCueMain = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue-main"]');
+    this.shootCueSub = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue-sub"]');
+
     this.slowVignette = this.mustQuery<HTMLDivElement>('[data-role="slow-vignette"]');
     this.calloutBanner = this.mustQuery<HTMLDivElement>('[data-role="callout-banner"]');
+    this.hitCounterEl = this.mustQuery<HTMLDivElement>('[data-role="hit-counter"]');
     this.playerFill = this.mustQuery<HTMLDivElement>('[data-role="player-fill"]');
     this.cpuFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-fill"]');
     this.playerBurstFill = this.mustQuery<HTMLDivElement>('[data-role="player-burst"]');
     this.cpuBurstFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-burst"]');
 
-    this.readyPanel = this.mustQuery<HTMLDivElement>('[data-role="ready-panel"]');
-    this.openCustomBtn = this.mustQuery<HTMLButtonElement>('[data-role="open-custom-btn"]');
-    this.tiltSlider = this.mustQuery<HTMLInputElement>('[data-role="tilt-slider"]');
-    this.tiltReadout = this.mustQuery<HTMLSpanElement>('[data-role="tilt-readout"]');
-    this.tiltIcon = this.mustQuery<SVGSVGElement>('[data-role="tilt-icon"]');
+    this.readyBar = this.mustQuery<HTMLDivElement>('[data-role="ready-bar"]');
+    this.readyHint = this.mustQuery<HTMLSpanElement>('[data-role="ready-hint"]');
 
     this.battleControls = this.mustQuery<HTMLDivElement>('[data-role="battle-controls"]');
     this.rpmArc = this.mustQuery<SVGCircleElement>('[data-role="rpm-arc"]');
@@ -231,35 +247,35 @@ export class Hud {
     this.resultFinishText = this.mustQuery<HTMLDivElement>('[data-role="result-finish"]');
     this.resultWinnerText = this.mustQuery<HTMLDivElement>('[data-role="result-winner"]');
 
-    const presetGroup = this.mustQuery<HTMLDivElement>('[data-role="preset-group"]');
-    for (const preset of PRESET_TILTS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'preset-btn';
-      btn.textContent = preset.label;
-      btn.dataset.deg = String(preset.deg);
-      btn.addEventListener('click', () => {
-        this.setTiltDeg(preset.deg);
-        callbacks.onTiltChange(this.currentTiltDeg);
-      });
-      presetGroup.appendChild(btn);
-      this.presetButtons.push(btn);
-    }
-
-    this.tiltSlider.addEventListener('input', () => {
-      this.setTiltDeg(Number(this.tiltSlider.value));
-      callbacks.onTiltChange(this.currentTiltDeg);
+    // スタジアム長押し＆下ドラッグ入力のポインターイベント
+    this.shootPad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        this.shootPad.setPointerCapture(e.pointerId);
+      } catch (err) {
+        console.warn('setPointerCapture skipped:', err);
+      }
+      callbacks.onFieldPointerDown(e.clientX, e.clientY, e.pointerId);
     });
-
-    this.openCustomBtn.addEventListener('click', () => {
-      callbacks.onOpenCustomize();
+    this.shootPad.addEventListener('pointermove', (e) => {
+      callbacks.onFieldPointerMove(e.clientX, e.clientY, e.pointerId);
     });
+    const finishPointer = (e: PointerEvent): void => {
+      try {
+        if (this.shootPad.hasPointerCapture(e.pointerId)) {
+          this.shootPad.releasePointerCapture(e.pointerId);
+        }
+      } catch (err) {
+        console.warn('releasePointerCapture skipped:', err);
+      }
+      callbacks.onFieldPointerUp(e.clientX, e.clientY, e.pointerId);
+    };
+    this.shootPad.addEventListener('pointerup', finishPointer);
+    this.shootPad.addEventListener('pointercancel', finishPointer);
 
-    this.mustQuery<HTMLButtonElement>('[data-role="shoot-btn"]').addEventListener(
+    this.mustQuery<HTMLButtonElement>('[data-role="open-custom-btn"]').addEventListener(
       'click',
-      () => {
-        callbacks.onShoot(this.currentTiltDeg);
-      },
+      () => callbacks.onOpenCustomize(),
     );
 
     this.midSkillBtn.addEventListener('click', () => {
@@ -272,37 +288,40 @@ export class Hud {
 
     this.mustQuery<HTMLButtonElement>('[data-role="reset-btn"]').addEventListener(
       'click',
-      () => {
-        callbacks.onReset();
-      },
+      () => callbacks.onReset(),
     );
 
     this.mustQuery<HTMLButtonElement>('[data-role="rematch-btn"]').addEventListener(
       'click',
-      () => {
-        callbacks.onReset();
-      },
+      () => callbacks.onReset(),
     );
 
     this.mustQuery<HTMLButtonElement>('[data-role="result-custom-btn"]').addEventListener(
       'click',
-      () => {
-        callbacks.onOpenCustomize();
-      },
+      () => callbacks.onOpenCustomize(),
     );
-
-    this.setTiltDeg(this.currentTiltDeg);
   }
 
   public setVisible(visible: boolean): void {
     this.root.classList.toggle('hidden', !visible);
   }
 
-  public getTiltDeg(): number {
-    return this.currentTiltDeg;
+  public flashShootCallout(label: string, isPerfect: boolean): void {
+    this.gimmickCalloutText = label;
+    this.gimmickCalloutKind = isPerfect ? 'just' : 'shoot';
+    this.gimmickCalloutTimer = 0.9;
   }
 
-  public sync(state: Readonly<MacroWorldState>, rawDt: number): void {
+  public resetHitCounter(): void {
+    this.totalHits = 0;
+    this.hitCounterEl.classList.add('hidden');
+  }
+
+  public sync(
+    state: Readonly<MacroWorldState>,
+    rawDt: number,
+    shootHud: Readonly<ShootHudState>,
+  ): void {
     const [player, cpu] = state.beys;
     const pRatio =
       player.isOut || player.isBursted
@@ -327,15 +346,21 @@ export class Hud {
     this.playerBurstFill.style.transform = `scaleX(${pBurst.toFixed(3)})`;
     this.cpuBurstFill.style.transform = `scaleX(${cBurst.toFixed(3)})`;
 
-    // 円形 RPM ダイヤル更新
     const circumference = 138.2;
     this.rpmArc.style.strokeDashoffset = (circumference * (1 - pRatio)).toFixed(1);
+
+    // 衝突カウンター更新
+    if (state.phase === 'running' && state.recentCollisions.length > 0) {
+      this.totalHits += state.recentCollisions.length;
+      this.hitCounterEl.textContent = `HIT ${this.totalHits}`;
+      this.hitCounterEl.classList.remove('hidden');
+    }
 
     // ギミック発動コールアウト検出
     for (const ev of state.recentGimmicks) {
       if (ev.beyId === 'player') {
         this.gimmickCalloutText = ev.label;
-        this.gimmickCalloutJust = ev.isJust;
+        this.gimmickCalloutKind = ev.isJust ? 'just' : 'skill';
         this.gimmickCalloutTimer = 0.85;
       }
     }
@@ -345,14 +370,54 @@ export class Hud {
 
     // スローモーション中のビネット強度
     this.slowVignette.style.opacity = state.micro.active
-      ? (state.micro.zoomWeight * 0.88).toFixed(2)
+      ? (state.micro.zoomWeight * 0.85).toFixed(2)
       : '0';
 
-    // コールアウトバナー（ギミック発動優先 → 衝突種別）
-    if (state.phase === 'running' && this.gimmickCalloutTimer > 0) {
+    // 3, 2, 1, GO! カウントダウン＆ドラッグガイド更新
+    if (state.phase === 'ready' && shootHud.stage !== 'idle') {
+      this.shootCue.classList.remove('hidden');
+      this.shootCue.dataset.stage = shootHud.stage;
+      if (shootHud.cueText !== this.lastCueText) {
+        this.lastCueText = shootHud.cueText;
+        this.shootCueMain.textContent = shootHud.cueText;
+        // アニメーション再発火のためクラス付け直し
+        this.shootCueMain.classList.remove('pop');
+        void this.shootCueMain.offsetWidth;
+        this.shootCueMain.classList.add('pop');
+      }
+      this.shootCueSub.textContent =
+        shootHud.stage === 'drop' ? '下に素早くドラッグでシュート' : 'そのまま長押し';
+      this.readyHint.textContent =
+        shootHud.stage === 'drop'
+          ? '指を下に素早くドラッグ!!'
+          : '離さずに GO! を待て…';
+    } else {
+      this.shootCue.classList.add('hidden');
+      this.lastCueText = '';
+      this.readyHint.textContent = 'スタジアム長押し → GOで下へ弾く';
+    }
+
+    // ドラッグ引き抜きレーザーライン描画
+    if (state.phase === 'ready' && shootHud.dragLine) {
+      const d = shootHud.dragLine;
+      this.dragSvg.classList.remove('hidden');
+      this.dragLineEl.setAttribute('x1', d.x1.toFixed(1));
+      this.dragLineEl.setAttribute('y1', d.y1.toFixed(1));
+      this.dragLineEl.setAttribute('x2', d.x2.toFixed(1));
+      this.dragLineEl.setAttribute('y2', d.y2.toFixed(1));
+      this.dragAnchorCircle.setAttribute('cx', d.x1.toFixed(1));
+      this.dragAnchorCircle.setAttribute('cy', d.y1.toFixed(1));
+      this.dragTipCircle.setAttribute('cx', d.x2.toFixed(1));
+      this.dragTipCircle.setAttribute('cy', d.y2.toFixed(1));
+    } else {
+      this.dragSvg.classList.add('hidden');
+    }
+
+    // コールアウトバナー（シュート／ギミック優先 → 衝突種別）
+    if (this.gimmickCalloutTimer > 0) {
       this.calloutBanner.textContent = this.gimmickCalloutText;
-      this.calloutBanner.dataset.kind = this.gimmickCalloutJust ? 'just' : 'skill';
-      this.calloutBanner.style.opacity = Math.min(1, this.gimmickCalloutTimer / 0.35).toFixed(2);
+      this.calloutBanner.dataset.kind = this.gimmickCalloutKind;
+      this.calloutBanner.style.opacity = Math.min(1, this.gimmickCalloutTimer / 0.3).toFixed(2);
     } else if (
       state.phase === 'running' &&
       state.micro.lastKind &&
@@ -390,15 +455,19 @@ export class Hud {
     this.lastPhase = state.phase;
 
     if (state.phase === 'ready') {
-      this.readyPanel.classList.remove('hidden');
+      this.shootPad.classList.remove('hidden');
+      this.readyBar.classList.remove('hidden');
       this.battleControls.classList.add('hidden');
       this.resultOverlay.classList.add('hidden');
+      this.resetHitCounter();
     } else if (state.phase === 'running') {
-      this.readyPanel.classList.add('hidden');
+      this.shootPad.classList.add('hidden');
+      this.readyBar.classList.add('hidden');
       this.battleControls.classList.remove('hidden');
       this.resultOverlay.classList.add('hidden');
     } else {
-      this.readyPanel.classList.add('hidden');
+      this.shootPad.classList.add('hidden');
+      this.readyBar.classList.add('hidden');
       this.battleControls.classList.add('hidden');
       this.resultOverlay.classList.remove('hidden');
 
@@ -461,29 +530,11 @@ export class Hud {
       nameEl.textContent = meta.shortLabel;
     }
 
-    // 残回数ドット表示（絵文字なし・CSS span ドット）
     let dotsHtml = '';
     for (let i = 0; i < st.maxUses; i += 1) {
       dotsHtml += `<span class="use-dot${i < st.usesLeft ? ' filled' : ''}"></span>`;
     }
     dotsEl.innerHTML = dotsHtml;
-  }
-
-  private setTiltDeg(deg: number): void {
-    this.currentTiltDeg = Math.max(0, Math.min(35, Math.round(deg)));
-    this.tiltSlider.value = String(this.currentTiltDeg);
-    this.tiltReadout.textContent = `${this.currentTiltDeg}°`;
-
-    const group =
-      this.tiltIcon.querySelector<SVGGElement>('[data-role="tilt-group"]');
-    if (group) {
-      group.setAttribute('transform', `rotate(${this.currentTiltDeg} 18 28)`);
-    }
-
-    for (const btn of this.presetButtons) {
-      const btnDeg = Number(btn.dataset.deg);
-      btn.classList.toggle('active', Math.abs(btnDeg - this.currentTiltDeg) <= 1);
-    }
   }
 
   private mustQuery<T extends Element>(selector: string): T {

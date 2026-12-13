@@ -282,6 +282,16 @@ export class VfxManager {
     }
   }
 
+  public spawnDropLandingVfx(pos: Vec3): void {
+    this.spawnRing({ x: pos.x, y: pos.y + 0.06, z: pos.z }, 0x38bdf8, 0.34, 0.45, 2.8);
+    this.spawnSparkBurst({ x: pos.x, y: pos.y + 0.14, z: pos.z }, 0x38bdf8, 0xfbbf24, 14, 3.8, 2.5);
+  }
+
+  public spawnShootLaunchVfx(pos: Vec3, isPerfect: boolean): void {
+    this.spawnRing({ x: pos.x, y: pos.y + 0.1, z: pos.z }, isPerfect ? 0xfbbf24 : 0x38bdf8, 0.38, 0.5, isPerfect ? 4.2 : 3.2);
+    this.spawnSparkBurst({ x: pos.x, y: pos.y + 0.2, z: pos.z }, isPerfect ? 0xfde047 : 0x38bdf8, 0xff8c42, isPerfect ? 26 : 16, 5.4, 3.2);
+  }
+
   public spawnBurstExplosion(pos: Vec3): void {
     this.spawnRing(pos, 0xffd166, 0.45, 0.6, 5.2);
     this.spawnRing(pos, 0x38bdf8, 0.55, 0.5, 4.4);
