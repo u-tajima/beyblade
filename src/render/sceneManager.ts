@@ -72,6 +72,14 @@ function createScoreboardTexture(
   return tex;
 }
 
+interface WallSegmentRef {
+  block: THREE.Mesh;
+  cap: THREE.Mesh;
+  x: number;
+  z: number;
+  isOccluded: boolean;
+}
+
 export class SceneManager {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
@@ -90,6 +98,12 @@ export class SceneManager {
   private readonly hitOut = new THREE.Vector3();
 
   private railPulseMaterials: THREE.MeshBasicMaterial[] = [];
+  private wallSegments: WallSegmentRef[] = [];
+  private wallNormalMat: THREE.MeshStandardMaterial | null = null;
+  private wallCapNormalMat: THREE.MeshStandardMaterial | null = null;
+  private wallOccludedMat: THREE.MeshStandardMaterial | null = null;
+  private wallCapOccludedMat: THREE.MeshStandardMaterial | null = null;
+  private skirtMat: THREE.MeshStandardMaterial | null = null;
   private crowdPoints: THREE.Points | null = null;
   private ambientDust: THREE.Points | null = null;
   private arenaTime = 0;
@@ -202,6 +216,80 @@ export class SceneManager {
       : 0.62 + Math.sin(this.arenaTime * 2.8) * 0.1;
     for (const mat of this.railPulseMaterials) {
       mat.opacity += (targetOpacity - mat.opacity) * Math.min(1, dt * 10);
+    }
+  }
+
+  /**
+   * ローアングル撮影時にカメラと注視点の間に入り込む手前側の外周壁・スカートを
+   * クリア透過へ切り替え、ベイへの視線が壁に遮られないようにする
+   */
+  public updateWallOcclusion(
+    cameraPos: Readonly<THREE.Vector3>,
+    targetPos: Readonly<THREE.Vector3>,
+    enabled = true,
+  ): void {
+    if (
+      !this.wallNormalMat ||
+      !this.wallCapNormalMat ||
+      !this.wallOccludedMat ||
+      !this.wallCapOccludedMat
+    ) {
+      return;
+    }
+
+    const lowAngle = enabled && cameraPos.y < 6.4;
+    const camX = cameraPos.x;
+    const camZ = cameraPos.z;
+    const abX = targetPos.x - camX;
+    const abZ = targetPos.z - camZ;
+    const abLenSq = Math.max(1e-4, abX * abX + abZ * abZ);
+
+    for (const seg of this.wallSegments) {
+      let shouldOcclude = false;
+      if (lowAngle) {
+        const apX = seg.x - camX;
+        const apZ = seg.z - camZ;
+        const distCamSq = apX * apX + apZ * apZ;
+        // 1) カメラの至近距離にある壁は即クリア透過
+        if (distCamSq < 2.35 * 2.35) {
+          shouldOcclude = true;
+        } else {
+          // 2) カメラ〜注視点の水平線分を横切る手前側の壁をクリア透過
+          const t = (apX * abX + apZ * abZ) / abLenSq;
+          if (t > -0.12 && t < 0.92) {
+            const projX = camX + abX * t;
+            const projZ = camZ + abZ * t;
+            const perpSq =
+              (seg.x - projX) * (seg.x - projX) +
+              (seg.z - projZ) * (seg.z - projZ);
+            if (perpSq < 2.25 * 2.25) {
+              shouldOcclude = true;
+            }
+          }
+        }
+      }
+
+      if (shouldOcclude !== seg.isOccluded) {
+        seg.isOccluded = shouldOcclude;
+        seg.block.material = shouldOcclude
+          ? this.wallOccludedMat
+          : this.wallNormalMat;
+        seg.cap.material = shouldOcclude
+          ? this.wallCapOccludedMat
+          : this.wallCapNormalMat;
+        seg.block.castShadow = !shouldOcclude && graphicsConfig.enableShadows;
+      }
+    }
+
+    // カメラが壁外周付近かつ低高度のときは外周スカートも半透明にする
+    if (this.skirtMat) {
+      const camR = Math.hypot(camX, camZ);
+      const fadeSkirt = lowAngle && camR > STADIUM_CONFIG.bowlRadius - 0.5 && cameraPos.y < 4.5;
+      const targetSkirtOpacity = fadeSkirt ? 0.14 : 1.0;
+      if (Math.abs(this.skirtMat.opacity - targetSkirtOpacity) > 0.01) {
+        this.skirtMat.opacity = targetSkirtOpacity;
+        this.skirtMat.depthWrite = !fadeSkirt;
+      }
     }
   }
 
@@ -541,6 +629,24 @@ export class SceneManager {
       roughness: 0.28,
       metalness: 0.3,
     });
+    const wallOccludedMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      roughness: 0.22,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+    });
+    const wallCapOccludedMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.5,
+      roughness: 0.28,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+    });
     const pocketMarkerMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
       emissive: 0xdc2626,
@@ -548,7 +654,17 @@ export class SceneManager {
       roughness: 0.3,
       metalness: 0.2,
     });
-    this.disposableMaterials.push(wallMat, wallTopAccentMat, pocketMarkerMat);
+    this.wallNormalMat = wallMat;
+    this.wallCapNormalMat = wallTopAccentMat;
+    this.wallOccludedMat = wallOccludedMat;
+    this.wallCapOccludedMat = wallCapOccludedMat;
+    this.disposableMaterials.push(
+      wallMat,
+      wallTopAccentMat,
+      wallOccludedMat,
+      wallCapOccludedMat,
+      pocketMarkerMat,
+    );
 
     const segArc = (Math.PI * 2) / segments;
     const arcLen = outerR * segArc * 1.05;
@@ -598,6 +714,14 @@ export class SceneManager {
       cap.position.set(cos * midR, topY + 0.045, sin * midR);
       cap.rotation.y = -angle;
       this.stadiumGroup.add(cap);
+
+      this.wallSegments.push({
+        block,
+        cap,
+        x: cos * midR,
+        z: sin * midR,
+        isOccluded: false,
+      });
     }
   }
 
@@ -618,7 +742,10 @@ export class SceneManager {
       roughness: 0.65,
       metalness: 0.35,
       side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1.0,
     });
+    this.skirtMat = skirtMat;
     const skirt = new THREE.Mesh(skirtGeom, skirtMat);
     skirt.position.y = (rimY - 1.8) * 0.5;
     this.stadiumGroup.add(skirt);

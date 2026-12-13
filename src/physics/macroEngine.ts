@@ -364,6 +364,7 @@ export class MacroEngine {
       recentActions: [],
       micro: this.microEngine.getCameraFocus(),
       cameraCue: createEmptyCameraCue(),
+      effectiveTimeScale: 1.0,
     };
   }
 
@@ -422,6 +423,8 @@ export class MacroEngine {
       if (this.pendingFinishTimer <= 0) {
         this.finalizeMatchResult();
         this.state.micro = this.microEngine.getCameraFocus();
+        this.state.cameraCue = createEmptyCameraCue();
+        this.state.effectiveTimeScale = 1.0;
         return;
       }
     }
@@ -430,10 +433,15 @@ export class MacroEngine {
     this.checkMatchConclusion();
     if (this.state.phase !== 'running') {
       this.state.micro = this.microEngine.getCameraFocus();
+      this.state.cameraCue = createEmptyCameraCue();
+      this.state.effectiveTimeScale = 1.0;
       return;
     }
 
-    const timeScale = this.microEngine.getTimeScale();
+    // カメラが動く演出（衝突スロー・空中浮きローアングル・技発動追従）ではすべてスローモーションを適用
+    const preCue = this.computeDynamicCameraCue();
+    const timeScale = this.computeEffectiveTimeScale(preCue);
+    this.state.effectiveTimeScale = timeScale;
     this.accumulator += clampedDt * timeScale;
 
     let steps = 0;
@@ -452,6 +460,22 @@ export class MacroEngine {
 
     this.state.micro = this.microEngine.getCameraFocus();
     this.state.cameraCue = this.computeDynamicCameraCue();
+    this.state.effectiveTimeScale = this.computeEffectiveTimeScale(
+      this.state.cameraCue,
+    );
+  }
+
+  private computeEffectiveTimeScale(cue: DynamicCameraCue): number {
+    const microScale = this.microEngine.getTimeScale();
+    let cueScale = 1.0;
+    if (cue.kind === 'air' && cue.weight > 0.02) {
+      // 空中浮き上がりローアングル時はスローモーション（最小 0.26）
+      cueScale = 1.0 - cue.weight * 0.74;
+    } else if (cue.kind === 'skill' && cue.weight > 0.02) {
+      // 技発動追従カメラ時はスローモーション（最小 0.24）
+      cueScale = 1.0 - cue.weight * 0.76;
+    }
+    return Math.min(microScale, cueScale);
   }
 
   private buildReadyState(
@@ -490,6 +514,7 @@ export class MacroEngine {
       recentActions: [],
       micro: this.microEngine.getCameraFocus(),
       cameraCue: createEmptyCameraCue(),
+      effectiveTimeScale: 1.0,
     };
   }
 
@@ -545,7 +570,7 @@ export class MacroEngine {
       };
     }
 
-    // 2. 技（ギミック）発動追従カメラ
+    // 2. 技（ギミック）発動追従カメラ（X-DASH はカメラ追従なし・俯瞰維持）
     if (this.skillCamTimer > 0 && this.skillCamTargetId) {
       const target = this.skillCamTargetId === 'player' ? player : cpu;
       if (!target.isOut && !target.isBursted) {
@@ -562,25 +587,6 @@ export class MacroEngine {
           airHeight: target.airOffsetY,
         };
       }
-    }
-
-    // 3. エクストリームダッシュ（X-DASH）追従カメラ
-    const dashTarget =
-      player.xDashTimer > 0 ? player : cpu.xDashTimer > 0 ? cpu : null;
-    if (dashTarget && !dashTarget.isOut && !dashTarget.isBursted) {
-      const elapsedDash = XDASH_TOTAL_SEC - dashTarget.xDashTimer;
-      const w =
-        elapsedDash < 0.12
-          ? elapsedDash / 0.12
-          : Math.min(1, dashTarget.xDashTimer / 0.18);
-      return {
-        kind: 'xdash',
-        targetBeyId: dashTarget.id,
-        targetPos: { ...dashTarget.pos },
-        targetVel: { ...dashTarget.vel },
-        weight: Math.max(0, Math.min(1, w)),
-        airHeight: dashTarget.airOffsetY,
-      };
     }
 
     return createEmptyCameraCue();

@@ -418,9 +418,9 @@ const animate = (now: number): void => {
   const vfxScale =
     appMode !== 'battle'
       ? 1.0
-      : world.micro.timeScale === 0
+      : world.effectiveTimeScale === 0
         ? 0.04
-        : world.micro.timeScale;
+        : world.effectiveTimeScale;
   vfxManager.syncTrails(
     world.beys,
     rawDt * vfxScale,
@@ -486,6 +486,11 @@ const animate = (now: number): void => {
     world.micro,
     world.cameraCue,
     assembleProgress,
+  );
+  sceneManager.updateWallOcclusion(
+    sceneManager.camera.position,
+    cameraDirector.getCurrentTarget(),
+    appMode === 'battle',
   );
   beyRenderer.sync(
     world.beys,

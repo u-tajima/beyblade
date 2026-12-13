@@ -214,8 +214,8 @@ export interface ActionVfxEvent {
 }
 
 export interface DynamicCameraCue {
-  /** 現在フォーカスすべき演出種別（優先順: air > skill > xdash > none） */
-  kind: 'none' | 'xdash' | 'skill' | 'air';
+  /** 現在フォーカスすべき演出種別（優先順: air > skill > none） */
+  kind: 'none' | 'skill' | 'air';
   targetBeyId: BeyId | null;
   targetPos: Vec3;
   targetVel: Vec2;
@@ -265,4 +265,6 @@ export interface MacroWorldState {
   recentActions: ActionVfxEvent[];
   micro: MicroCameraFocus;
   cameraCue: DynamicCameraCue;
+  /** 衝突・空中浮き・技追従すべてを統合した実効タイムスケール */
+  effectiveTimeScale: number;
 }
