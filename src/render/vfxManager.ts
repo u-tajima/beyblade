@@ -171,9 +171,9 @@ export class VfxManager {
     this.assembleOrangeRing.rotation.y = -progress * Math.PI * 7.2;
 
     const fade = progress < 0.15 ? progress / 0.15 : progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
-    this.assembleMaterials[0].opacity = 0.92 * fade;
-    this.assembleMaterials[1].opacity = 0.92 * fade;
-    this.assembleMaterials[2].opacity = (progress < 0.6 ? 0.6 : 0.6 * fade);
+    this.assembleMaterials[0].opacity = 0.72 * fade;
+    this.assembleMaterials[1].opacity = 0.72 * fade;
+    this.assembleMaterials[2].opacity = (progress < 0.6 ? 0.34 : 0.34 * fade);
 
     if (justSnapped) {
       // ガチャン合体の瞬間に衝撃波＋大量の黄金＆シアンスパーク炸裂！
@@ -389,7 +389,7 @@ export class VfxManager {
     const material = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -459,7 +459,7 @@ export class VfxManager {
       trail.positions[rightIdx + 1] = cur.y;
       trail.positions[rightIdx + 2] = cur.z - pz * halfW;
 
-      tmpCol.copy(trail.headColor).lerp(trail.tailColor, t).multiplyScalar(brightness * 1.45);
+      tmpCol.copy(trail.headColor).lerp(trail.tailColor, t).multiplyScalar(brightness * 0.88);
 
       trail.colors[leftIdx] = tmpCol.r;
       trail.colors[leftIdx + 1] = tmpCol.g;

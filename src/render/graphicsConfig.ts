@@ -22,9 +22,9 @@ export interface GraphicsConfig {
 export const graphicsConfig: GraphicsConfig = {
   pixelRatioMax: 2,
   enableBloom: true,
-  bloomStrength: 0.62,
-  bloomRadius: 0.38,
-  bloomThreshold: 0.72,
+  bloomStrength: 0.34,
+  bloomRadius: 0.24,
+  bloomThreshold: 1.18,
   enableShadows: true,
   antialias: true,
   shadowMapSize: 1024,

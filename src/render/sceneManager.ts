@@ -51,14 +51,15 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = graphicsConfig.enableShadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.toneMappingExposure = 0.94;
     container.appendChild(this.renderer.domElement);
 
-    // 金属パーツの質感を引き出す軽量プロシージャル環境マップ
+    // 金属パーツの質感を引き出す軽量プロシージャル環境マップ（白飛び防止のため強度を抑制）
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.58;
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -155,10 +156,10 @@ export class SceneManager {
   }
 
   private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9);
+    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.55);
     this.scene.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xffffff, 1.9);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.45);
     dir.position.set(7, 16, 9);
     if (graphicsConfig.enableShadows) {
       dir.castShadow = true;
@@ -178,11 +179,11 @@ export class SceneManager {
     }
     this.scene.add(dir);
 
-    const rimCyan = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    const rimCyan = new THREE.DirectionalLight(0x38bdf8, 0.55);
     rimCyan.position.set(-9, 9, -10);
     this.scene.add(rimCyan);
 
-    const rimWarm = new THREE.DirectionalLight(0xff8c42, 0.55);
+    const rimWarm = new THREE.DirectionalLight(0xff8c42, 0.42);
     rimWarm.position.set(10, 6, -8);
     this.scene.add(rimWarm);
   }
@@ -404,16 +405,16 @@ export class SceneManager {
       metalness: 0.62,
     });
     const wallTopAccentMat = new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
+      color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
+      emissiveIntensity: 1.05,
+      roughness: 0.28,
       metalness: 0.3,
     });
     const pocketMarkerMat = new THREE.MeshStandardMaterial({
-      color: 0xff5a5f,
-      emissive: 0xef4444,
-      emissiveIntensity: 1.5,
+      color: 0xf43f5e,
+      emissive: 0xdc2626,
+      emissiveIntensity: 1.15,
       roughness: 0.3,
       metalness: 0.2,
     });
@@ -536,7 +537,7 @@ export class SceneManager {
       const m = new THREE.MeshBasicMaterial({
         color: s.color,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.62,
       });
       const mesh = new THREE.Mesh(g, m);
       mesh.position.y = s.y;
