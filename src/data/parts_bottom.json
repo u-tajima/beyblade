@@ -1,7 +1,7 @@
 [
   {
     "id": "bottom_flat_mode",
-    "name": "Rush Flat Driver",
+    "name": "X-Flat Shift",
     "modelPath": "models/bottom_flat_mode.glb",
     "friction": 0.68,
     "recovery": 0.92,
@@ -10,7 +10,7 @@
   },
   {
     "id": "bottom_sharp_bearing",
-    "name": "Bearing Needle",
+    "name": "Orbit Needle",
     "modelPath": "models/bottom_sharp_bearing.glb",
     "friction": 0.32,
     "recovery": 1.04,
@@ -19,11 +19,29 @@
   },
   {
     "id": "bottom_wide_anchor",
-    "name": "Anchor Wide Defense",
+    "name": "Anchor Wide",
     "modelPath": "models/bottom_wide_anchor.glb",
     "friction": 0.48,
     "recovery": 1.26,
     "staminaDrain": 0.94,
     "gimmickId": "anchor_lock"
+  },
+  {
+    "id": "bottom_rush_gear",
+    "name": "Rush Cyclone",
+    "modelPath": "models/bottom_rush_gear.glb",
+    "friction": 0.78,
+    "recovery": 0.88,
+    "staminaDrain": 1.18,
+    "gimmickId": "mode_change"
+  },
+  {
+    "id": "bottom_ball_eternal",
+    "name": "Eternal Ball",
+    "modelPath": "models/bottom_ball_eternal.glb",
+    "friction": 0.24,
+    "recovery": 1.18,
+    "staminaDrain": 0.72,
+    "gimmickId": "bearing_guard"
   }
 ]

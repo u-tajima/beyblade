@@ -1,26 +1,42 @@
 [
   {
     "id": "mid_low_spring",
-    "name": "Low Recoil Frame",
+    "name": "Low Recoil-60",
     "modelPath": "models/mid_low_spring.glb",
-    "heightOffset": 0.8,
+    "heightOffset": 0.80,
     "burstResistance": 92,
     "gimmickId": "recoil_spring"
   },
   {
     "id": "mid_std_ring",
-    "name": "Aero Free Ring",
+    "name": "Aero Free-70",
     "modelPath": "models/mid_std_ring.glb",
-    "heightOffset": 1.0,
+    "heightOffset": 1.00,
     "burstResistance": 100,
     "gimmickId": "free_ring"
   },
   {
     "id": "mid_high_wing",
-    "name": "High Wing Core",
+    "name": "High Wing-80",
     "modelPath": "models/mid_high_wing.glb",
-    "heightOffset": 1.2,
+    "heightOffset": 1.20,
     "burstResistance": 108,
     "gimmickId": "wing_deploy"
+  },
+  {
+    "id": "mid_ultra_low",
+    "name": "Zero Spike-55",
+    "modelPath": "models/mid_ultra_low.glb",
+    "heightOffset": 0.72,
+    "burstResistance": 88,
+    "gimmickId": "recoil_spring"
+  },
+  {
+    "id": "mid_heavy_guard",
+    "name": "Fortress-75",
+    "modelPath": "models/mid_heavy_guard.glb",
+    "heightOffset": 0.95,
+    "burstResistance": 118,
+    "gimmickId": "free_ring"
   }
 ]

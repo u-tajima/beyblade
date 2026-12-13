@@ -535,9 +535,8 @@ export class MacroEngine {
 
     for (let i = 0; i < 2; i += 1) {
       const bey = this.state.beys[i];
-      const opponent = this.state.beys[i === 0 ? 1 : 0];
       stepGimmickTimers(bey, dt);
-      this.integrateBey(bey, opponent, dt);
+      this.integrateBey(bey, dt);
     }
 
     this.microEngine.stepPhysics(
@@ -592,7 +591,7 @@ export class MacroEngine {
     return createEmptyCameraCue();
   }
 
-  private integrateBey(bey: BeyState, opponent: BeyState, dt: number): void {
+  private integrateBey(bey: BeyState, dt: number): void {
     if (bey.isStopped) {
       // 横倒し停止後はその場で静かに減速・完全静止させる
       bey.vel.x *= 1 - 6.0 * dt;
@@ -716,15 +715,13 @@ export class MacroEngine {
         bey.vel.x = tx * railSpeed + rx * radialErr * 10.0;
         bey.vel.z = tz * railSpeed + rz * radialErr * 10.0;
       } else {
-        // Phase 2: ギヤレールから相手（または中央）へ斜め一直線にエクストリーム突撃ダイブ！
+        // Phase 2: ギヤレールからスタジアムど真ん中 (0, 0) へ一直線にエクストリーム突撃ダイブ！
         if (bey.xDashPhase !== 'dive') {
           bey.xDashPhase = 'dive';
-          const aimX = opponent.isOut ? 0 : opponent.pos.x;
-          const aimZ = opponent.isOut ? 0 : opponent.pos.z;
-          const dx = aimX - bey.pos.x;
-          const dz = aimZ - bey.pos.z;
+          const dx = -bey.pos.x;
+          const dz = -bey.pos.z;
           const dLen = Math.max(1e-4, Math.hypot(dx, dz));
-          const diveSpeed = 19.5 + effFriction * 3.2;
+          const diveSpeed = 20.5 + effFriction * 3.4;
           bey.vel.x = (dx / dLen) * diveSpeed;
           bey.vel.z = (dz / dLen) * diveSpeed;
         }

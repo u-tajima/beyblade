@@ -237,7 +237,7 @@ export class SceneManager {
       return;
     }
 
-    const lowAngle = enabled && cameraPos.y < 6.4;
+    const lowAngle = enabled && cameraPos.y < 7.4;
     const camX = cameraPos.x;
     const camZ = cameraPos.z;
     const abX = targetPos.x - camX;
@@ -250,19 +250,19 @@ export class SceneManager {
         const apX = seg.x - camX;
         const apZ = seg.z - camZ;
         const distCamSq = apX * apX + apZ * apZ;
-        // 1) カメラの至近距離にある壁は即クリア透過
-        if (distCamSq < 2.35 * 2.35) {
+        // 1) カメラ近傍の壁は即クリア透過（引きローアングルでも手前が塞がらない）
+        if (distCamSq < 4.2 * 4.2) {
           shouldOcclude = true;
         } else {
-          // 2) カメラ〜注視点の水平線分を横切る手前側の壁をクリア透過
+          // 2) カメラ〜注視点の水平視線コリドー内に入る手前側の壁を広くクリア透過
           const t = (apX * abX + apZ * abZ) / abLenSq;
-          if (t > -0.12 && t < 0.92) {
+          if (t > -0.2 && t < 0.96) {
             const projX = camX + abX * t;
             const projZ = camZ + abZ * t;
             const perpSq =
               (seg.x - projX) * (seg.x - projX) +
               (seg.z - projZ) * (seg.z - projZ);
-            if (perpSq < 2.25 * 2.25) {
+            if (perpSq < 4.0 * 4.0) {
               shouldOcclude = true;
             }
           }
@@ -281,11 +281,10 @@ export class SceneManager {
       }
     }
 
-    // カメラが壁外周付近かつ低高度のときは外周スカートも半透明にする
+    // ローアングル時は外周スカートも広くクリア透過にして視界を完全開放
     if (this.skirtMat) {
-      const camR = Math.hypot(camX, camZ);
-      const fadeSkirt = lowAngle && camR > STADIUM_CONFIG.bowlRadius - 0.5 && cameraPos.y < 4.5;
-      const targetSkirtOpacity = fadeSkirt ? 0.14 : 1.0;
+      const fadeSkirt = lowAngle && cameraPos.y < 6.0;
+      const targetSkirtOpacity = fadeSkirt ? 0.08 : 1.0;
       if (Math.abs(this.skirtMat.opacity - targetSkirtOpacity) > 0.01) {
         this.skirtMat.opacity = targetSkirtOpacity;
         this.skirtMat.depthWrite = !fadeSkirt;

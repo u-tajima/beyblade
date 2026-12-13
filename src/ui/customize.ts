@@ -16,16 +16,26 @@ export interface CustomizeCallbacks {
   onConfirmAssemble: (selection: LoadoutSelection) => void;
 }
 
-const PART_SHORT_TAG: Record<string, { title: string; sub: string }> = {
-  top_drake: { title: 'TRI-EDGE', sub: '3枚アッパー' },
-  top_titan: { title: 'PENTA', sub: '5枚スマッシュ' },
-  top_aegis: { title: 'AEGIS', sub: '高慣性リング' },
-  mid_low_spring: { title: 'LOW FRAME', sub: 'リコイル反撃' },
-  mid_std_ring: { title: 'AERO RING', sub: '衝撃軽減' },
-  mid_high_wing: { title: 'HIGH WING', sub: 'ウイング展開' },
-  bottom_flat_mode: { title: 'RUSH FLAT', sub: 'モード切替' },
-  bottom_sharp_bearing: { title: 'NEEDLE', sub: '持久ガード' },
-  bottom_wide_anchor: { title: 'ANCHOR', sub: '場外耐性' },
+const PART_SHORT_TAG: Record<
+  string,
+  { title: string; sub: string; accent: string }
+> = {
+  top_drake: { title: 'DRAKE', sub: '3枚アッパー', accent: '#38bdf8' },
+  top_titan: { title: 'TITAN', sub: '5枚スマッシュ', accent: '#f43f5e' },
+  top_aegis: { title: 'AEGIS', sub: '12枚円環防御', accent: '#10b981' },
+  top_valkyrie: { title: 'VALKYRIE', sub: '4枚二段連撃', accent: '#e11d48' },
+  top_phoenix: { title: 'PHOENIX', sub: '6枚高慣性翼', accent: '#f97316' },
+  top_cerberus: { title: 'CERBERUS', sub: '2枚超重打撃', accent: '#22c55e' },
+  mid_low_spring: { title: 'RECOIL-60', sub: '低重心バネ', accent: '#38bdf8' },
+  mid_std_ring: { title: 'FREE-70', sub: 'フリー回転', accent: '#10b981' },
+  mid_high_wing: { title: 'WING-80', sub: '展開ウイング', accent: '#f97316' },
+  mid_ultra_low: { title: 'ZERO-55', sub: '超低アンダー', accent: '#f43f5e' },
+  mid_heavy_guard: { title: 'FORT-75', sub: '超バースト耐性', accent: '#a855f7' },
+  bottom_flat_mode: { title: 'X-FLAT', sub: '16歯モード切替', accent: '#38bdf8' },
+  bottom_sharp_bearing: { title: 'NEEDLE', sub: '露出ベアリング', accent: '#10b981' },
+  bottom_wide_anchor: { title: 'ANCHOR', sub: '6爪場外耐性', accent: '#f97316' },
+  bottom_rush_gear: { title: 'CYCLONE', sub: '10歯超加速', accent: '#e11d48' },
+  bottom_ball_eternal: { title: 'ETERNAL', sub: '球面究極持久', accent: '#f59e0b' },
 };
 
 function computeStatsPercent(selection: LoadoutSelection): {
@@ -200,8 +210,14 @@ export class CustomizeOverlay {
       card.type = 'button';
       card.className = `part-card${part.id === selectedId ? ' selected' : ''}`;
       card.dataset.partId = part.id;
-      const meta = PART_SHORT_TAG[part.id] ?? { title: part.name, sub: '' };
+      const meta = PART_SHORT_TAG[part.id] ?? {
+        title: part.name,
+        sub: '',
+        accent: '#38bdf8',
+      };
+      card.style.setProperty('--part-accent', meta.accent);
       card.innerHTML = `
+        <span class="part-card-bar" aria-hidden="true"></span>
         <span class="part-card-title">${meta.title}</span>
         <span class="part-card-sub">${meta.sub}</span>
       `;

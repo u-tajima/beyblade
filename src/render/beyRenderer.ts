@@ -25,9 +25,11 @@ const BOTTOM_CONNECT_Y = 0.21;
 const TOP_SEAT_OVERLAP = 0.015;
 
 function getMidStackHeight(heightOffset: number): number {
-  if (heightOffset <= 0.88) return 0.14;
-  if (heightOffset >= 1.12) return 0.27;
-  return 0.20;
+  if (heightOffset <= 0.75) return 0.12;
+  if (heightOffset <= 0.85) return 0.14;
+  if (heightOffset <= 0.97) return 0.19;
+  if (heightOffset <= 1.10) return 0.20;
+  return 0.27;
 }
 
 interface BeyVisual {
