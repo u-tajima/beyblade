@@ -339,10 +339,17 @@ body {
   text-shadow: 0 0 24px rgba(56, 189, 248, 0.9), 0 4px 14px rgba(0, 0, 0, 0.75);
 }
 
-.shoot-cue[data-stage='drop'] .shoot-cue-main {
-  font-size: 82px;
+.shoot-cue[data-stage='go'] .shoot-cue-main {
+  font-size: 78px;
+  color: #7dd3fc;
+  text-shadow: 0 0 28px rgba(14, 165, 233, 0.95), 0 4px 16px rgba(0, 0, 0, 0.8);
+}
+
+.shoot-cue[data-stage='shoot'] .shoot-cue-main {
+  font-size: 46px;
+  letter-spacing: 0.06em;
   color: #fef08a;
-  text-shadow: 0 0 28px rgba(245, 158, 11, 0.95), 0 4px 16px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 0 28px rgba(245, 158, 11, 0.98), 0 0 12px rgba(234, 88, 12, 0.9), 0 4px 16px rgba(0, 0, 0, 0.85);
 }
 
 .shoot-cue-main.pop {
@@ -371,9 +378,15 @@ body {
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
 
-.shoot-cue[data-stage='drop'] .shoot-cue-sub {
+.shoot-cue[data-stage='go'] .shoot-cue-sub {
+  color: #e0f2fe;
+  border-color: rgba(56, 189, 248, 0.85);
+}
+
+.shoot-cue[data-stage='shoot'] .shoot-cue-sub {
   color: #fef08a;
-  border-color: rgba(251, 191, 36, 0.85);
+  border-color: rgba(251, 191, 36, 0.95);
+  background: rgba(120, 53, 15, 0.85);
 }
 
 .slow-vignette {

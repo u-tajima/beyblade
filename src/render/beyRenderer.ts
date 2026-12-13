@@ -9,7 +9,7 @@ export type RenderDisplayMode = 'customize' | 'assembling' | 'battle';
 export type HighlightLayer = 'top' | 'mid' | 'bottom';
 
 export interface ShootSequenceVisual {
-  stage: 'idle' | 'countdown' | 'drop';
+  stage: 'idle' | 'countdown' | 'go' | 'shoot';
   dropPoint: Vec3;
   /** 0 = 上空ホバリング, 1 = スタジアム面着地完了 */
   dropProgress: number;
@@ -399,7 +399,10 @@ export class BeyRenderer {
       this.reticleInner.rotation.z -= rawDt * 3.8;
       this.reticleBeam.visible = shootVisual.stage === 'countdown';
 
-      if (shootVisual.stage === 'drop' && shootVisual.dragPreview) {
+      if (
+        (shootVisual.stage === 'go' || shootVisual.stage === 'shoot') &&
+        shootVisual.dragPreview
+      ) {
         const drag = shootVisual.dragPreview;
         const len = 1.1 + drag.powerRatio * 2.4;
         this.launchGuidePositions[0] = dp.x;

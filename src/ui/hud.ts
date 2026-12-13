@@ -7,10 +7,10 @@ import type {
 } from '../physics/types';
 
 export interface ShootHudState {
-  stage: 'idle' | 'countdown' | 'drop';
-  /** カウントダウンテキスト ('3' | '2' | '1' | 'GO!' | '') */
+  stage: 'idle' | 'countdown' | 'go' | 'shoot';
+  /** カウントダウンテキスト ('3' | '2' | '1' | 'GO!' | 'SHOOOOT!!!' | '') */
   cueText: string;
-  /** ドラッグ描画用スクリーン座標（GO! 以降の引き抜き可視化） */
+  /** ドラッグ描画用スクリーン座標（GO!〜SHOOOOT!!! の引き抜き可視化） */
   dragLine: { x1: number; y1: number; x2: number; y2: number; power: number } | null;
 }
 
@@ -373,28 +373,31 @@ export class Hud {
       ? (state.micro.zoomWeight * 0.85).toFixed(2)
       : '0';
 
-    // 3, 2, 1, GO! カウントダウン＆ドラッグガイド更新
+    // 3, 2, 1, GO!, SHOOOOT!!! カウントダウン＆ドラッグガイド更新
     if (state.phase === 'ready' && shootHud.stage !== 'idle') {
       this.shootCue.classList.remove('hidden');
       this.shootCue.dataset.stage = shootHud.stage;
       if (shootHud.cueText !== this.lastCueText) {
         this.lastCueText = shootHud.cueText;
         this.shootCueMain.textContent = shootHud.cueText;
-        // アニメーション再発火のためクラス付け直し
         this.shootCueMain.classList.remove('pop');
         void this.shootCueMain.offsetWidth;
         this.shootCueMain.classList.add('pop');
       }
-      this.shootCueSub.textContent =
-        shootHud.stage === 'drop' ? '下に素早くドラッグでシュート' : 'そのまま長押し';
-      this.readyHint.textContent =
-        shootHud.stage === 'drop'
-          ? '指を下に素早くドラッグ!!'
-          : '離さずに GO! を待て…';
+      if (shootHud.stage === 'shoot') {
+        this.shootCueSub.textContent = '今だ！下に素早くドラッグ!!';
+        this.readyHint.textContent = 'SHOOOOT!!! 下へ一気に弾け!!';
+      } else if (shootHud.stage === 'go') {
+        this.shootCueSub.textContent = '着地！次の拍で下に弾く！';
+        this.readyHint.textContent = 'GO! 次の拍で下へドラッグ!!';
+      } else {
+        this.shootCueSub.textContent = 'そのまま長押し';
+        this.readyHint.textContent = '離さずに GO → SHOOOOT を待て…';
+      }
     } else {
       this.shootCue.classList.add('hidden');
       this.lastCueText = '';
-      this.readyHint.textContent = 'スタジアム長押し → GOで下へ弾く';
+      this.readyHint.textContent = '長押し 3・2・1・GO → SHOOOOT で下へ弾く';
     }
 
     // ドラッグ引き抜きレーザーライン描画

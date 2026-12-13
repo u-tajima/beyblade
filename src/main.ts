@@ -23,11 +23,12 @@ if (!app) {
 const ASSEMBLE_DURATION_SEC = 1.25;
 const ASSEMBLE_SNAP_RATIO = 0.52;
 
-// 3, 2, 1, GO!, シュート!! のタイミング定数
+// 3, 2, 1, GO!, SHOOOOT!!! の 5拍タイミング定数
 const COUNTDOWN_STEP_SEC = 0.52;
 const COUNTDOWN_TOTAL_SEC = COUNTDOWN_STEP_SEC * 3; // 1.56s で GO!
-const DROP_FALL_DURATION_SEC = 0.2;
-const DROP_WINDOW_MAX_SEC = 0.85;
+const GO_BEAT_DURATION_SEC = 0.52; // 4拍目 GO!（この間に落下着地＆タメ）
+const DROP_FALL_DURATION_SEC = 0.22;
+const SHOOT_BEAT_WINDOW_SEC = 0.85; // 5拍目 SHOOOOT!!! のドラッグ受付時間
 const AUTO_LAUNCH_DRAG_PX = 140;
 
 const engine = new MacroEngine();
@@ -43,11 +44,12 @@ let assembleTimer = 0;
 let assembleSnapped = false;
 let burstExplodedFlags: [boolean, boolean] = [false, false];
 
-// 長押し 3-2-1-GO & ドラッグシュート状態
+// 長押し 3-2-1-GO-SHOOOOT & ドラッグシュート状態
 let activePointerId: number | null = null;
-let shootStage: 'idle' | 'countdown' | 'drop' = 'idle';
+let shootStage: 'idle' | 'countdown' | 'go' | 'shoot' = 'idle';
 let countdownTimer = 0;
-let dropTimer = 0;
+let goTimer = 0;
+let shootBeatTimer = 0;
 let dropLanded = false;
 let dropPoint: Vec3 = { x: 0, y: getStadiumHeight(2.6), z: 2.6 };
 let holdScreen = { x: 0, y: 0 };
@@ -60,7 +62,8 @@ function resetShootSequence(): void {
   activePointerId = null;
   shootStage = 'idle';
   countdownTimer = 0;
-  dropTimer = 0;
+  goTimer = 0;
+  shootBeatTimer = 0;
   dropLanded = false;
   hasMovedInDrop = false;
 }
@@ -133,26 +136,29 @@ function computeDragLaunchParams(): {
   };
 }
 
-function executeShootFromDrop(): void {
+function executeShootFromDrop(inShootBeat: boolean): void {
   const params = computeDragLaunchParams();
+  // SHOOOOT!!! の拍に合わせた引き抜きならパーフェクトボーナス＆パワー上乗せ！
+  const timingPower = inShootBeat ? Math.min(1.28, params.power + 0.06) : params.power;
+  const isPerfect = inShootBeat && params.isPerfect;
   const spawnPos = { x: dropPoint.x, z: dropPoint.z };
 
   vfxManager.clearTrails();
-  vfxManager.spawnShootLaunchVfx(dropPoint, params.isPerfect);
+  vfxManager.spawnShootLaunchVfx(dropPoint, isPerfect);
   burstExplodedFlags = [false, false];
 
   engine.launch(params.tiltDeg, currentSelection, {
     spawnPos,
     launchDir: params.launchDir,
-    power: params.power,
+    power: timingPower,
   });
 
-  const label = params.isPerfect
-    ? 'PERFECT SHOOT!!'
-    : params.powerRatio >= 0.35
-      ? 'GO SHOOT!!'
-      : 'シュート!!';
-  hud.flashShootCallout(label, params.isPerfect);
+  const label = isPerfect
+    ? 'PERFECT SHOOOOT!!'
+    : inShootBeat && params.powerRatio >= 0.3
+      ? 'SHOOOOT!!!'
+      : 'GO SHOOT!!';
+  hud.flashShootCallout(label, isPerfect);
   resetShootSequence();
 }
 
@@ -183,7 +189,8 @@ const hud = new Hud(app, {
     activePointerId = pointerId;
     shootStage = 'countdown';
     countdownTimer = 0;
-    dropTimer = 0;
+    goTimer = 0;
+    shootBeatTimer = 0;
     dropLanded = false;
     hasMovedInDrop = false;
     holdScreen = { x: clientX, y: clientY };
@@ -197,19 +204,33 @@ const hud = new Hud(app, {
     if (shootStage === 'countdown') {
       holdScreen = { x: clientX, y: clientY };
       dropPoint = sceneManager.screenToStadiumPoint(clientX, clientY);
-    } else if (shootStage === 'drop') {
+    } else if (shootStage === 'go') {
+      // GO! 拍中は指の位置を追従しつつ、着地後のフライング引き始めも先読み記録
+      dragCurrentScreen = { x: clientX, y: clientY };
+      if (!hasMovedInDrop) {
+        const dist = Math.hypot(
+          dragCurrentScreen.x - dragAnchorScreen.x,
+          dragCurrentScreen.y - dragAnchorScreen.y,
+        );
+        if (dropLanded && dist > 14) {
+          hasMovedInDrop = true;
+          dragStartedTime = performance.now();
+        }
+      }
+    } else if (shootStage === 'shoot') {
       dragCurrentScreen = { x: clientX, y: clientY };
       const dist = Math.hypot(
         dragCurrentScreen.x - dragAnchorScreen.x,
         dragCurrentScreen.y - dragAnchorScreen.y,
       );
-      if (dist > 8) {
+      if (!hasMovedInDrop && dist > 8) {
         hasMovedInDrop = true;
+        dragStartedTime = performance.now();
       }
-      // 大きく素早く下へドラッグしきったら指を離す前でもスパッと発射！
+      // SHOOOOT!!! 拍中に大きく素早く下へ引き抜いたらスパッと発射！
       const dy = dragCurrentScreen.y - dragAnchorScreen.y;
-      if (dist >= AUTO_LAUNCH_DRAG_PX && dy > 60 && dropTimer >= 0.14) {
-        executeShootFromDrop();
+      if (dist >= AUTO_LAUNCH_DRAG_PX && dy > 60 && shootBeatTimer >= 0.1) {
+        executeShootFromDrop(true);
       }
     }
   },
@@ -219,9 +240,17 @@ const hud = new Hud(app, {
     if (shootStage === 'countdown') {
       // 3-2-1 カウント途中で指を離した場合はキャンセルして待機へ戻す
       resetShootSequence();
-    } else if (shootStage === 'drop') {
+    } else if (shootStage === 'go') {
+      // GO! 着地後にすぐ離した場合でも発射可能（着地前ならキャンセル）
+      if (dropLanded) {
+        dragCurrentScreen = { x: clientX, y: clientY };
+        executeShootFromDrop(false);
+      } else {
+        resetShootSequence();
+      }
+    } else if (shootStage === 'shoot') {
       dragCurrentScreen = { x: clientX, y: clientY };
-      executeShootFromDrop();
+      executeShootFromDrop(true);
     }
   },
   onGimmickTrigger: (slot) => {
@@ -301,29 +330,41 @@ const animate = (now: number): void => {
     vfxManager.updateAssembleEffect(false, 0, { x: 0, y: 0, z: 0 }, false);
   }
 
-  // バトル待機中の 3, 2, 1, GO! カウントダウン＆落下進行
+  // バトル待機中の 3, 2, 1, GO!, SHOOOOT!!! 5拍進行
   if (appMode === 'battle' && engine.getState().phase === 'ready') {
     if (shootStage === 'countdown') {
       countdownTimer += rawDt;
       if (countdownTimer >= COUNTDOWN_TOTAL_SEC) {
-        // GO! 突入：抑えていた地点へベイが落下開始＆ドラッグ受付オープン
-        shootStage = 'drop';
-        dropTimer = 0;
+        // 4拍目 GO! 突入：抑えていた地点へベイが落下開始
+        shootStage = 'go';
+        goTimer = 0;
+        shootBeatTimer = 0;
         dropLanded = false;
         hasMovedInDrop = false;
         dragAnchorScreen = { ...holdScreen };
         dragCurrentScreen = { ...holdScreen };
         dragStartedTime = now;
       }
-    } else if (shootStage === 'drop') {
-      dropTimer += rawDt;
-      if (!dropLanded && dropTimer >= DROP_FALL_DURATION_SEC) {
+    } else if (shootStage === 'go') {
+      goTimer += rawDt;
+      if (!dropLanded && goTimer >= DROP_FALL_DURATION_SEC) {
         dropLanded = true;
         vfxManager.spawnDropLandingVfx(dropPoint);
       }
-      if (dropTimer >= DROP_WINDOW_MAX_SEC) {
+      if (goTimer >= GO_BEAT_DURATION_SEC) {
+        // 5拍目 SHOOOOT!!! 突入！
+        shootStage = 'shoot';
+        shootBeatTimer = 0;
+        if (!hasMovedInDrop) {
+          dragAnchorScreen = { ...dragCurrentScreen };
+          dragStartedTime = now;
+        }
+      }
+    } else if (shootStage === 'shoot') {
+      shootBeatTimer += rawDt;
+      if (shootBeatTimer >= SHOOT_BEAT_WINDOW_SEC) {
         // 受付時間経過時は現在のドラッグ状態で自動シュート（操作不能防止）
-        executeShootFromDrop();
+        executeShootFromDrop(true);
       }
     }
   }
@@ -378,13 +419,15 @@ const animate = (now: number): void => {
   if (shootStage === 'countdown') {
     const step = Math.floor(countdownTimer / COUNTDOWN_STEP_SEC);
     cueText = step === 0 ? '3' : step === 1 ? '2' : '1';
-  } else if (shootStage === 'drop') {
+  } else if (shootStage === 'go') {
     cueText = 'GO!';
+  } else if (shootStage === 'shoot') {
+    cueText = 'SHOOOOT!!!';
   }
 
   let dragPreview: ShootSequenceVisual['dragPreview'] = null;
   let dragLine: ShootHudState['dragLine'] = null;
-  if (shootStage === 'drop' && hasMovedInDrop) {
+  if ((shootStage === 'go' || shootStage === 'shoot') && hasMovedInDrop) {
     const dp = computeDragLaunchParams();
     dragPreview = {
       x: dp.launchDir.x,
@@ -405,9 +448,11 @@ const animate = (now: number): void => {
     stage: shootStage,
     dropPoint,
     dropProgress:
-      shootStage === 'drop'
-        ? Math.min(1, dropTimer / DROP_FALL_DURATION_SEC)
-        : 0,
+      shootStage === 'shoot'
+        ? 1
+        : shootStage === 'go'
+          ? Math.min(1, goTimer / DROP_FALL_DURATION_SEC)
+          : 0,
     chargeRatio:
       shootStage === 'countdown'
         ? Math.min(1, countdownTimer / COUNTDOWN_TOTAL_SEC)
