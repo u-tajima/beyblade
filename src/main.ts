@@ -381,6 +381,19 @@ const animate = (now: number): void => {
     }
     if (world.recentGimmicks.length > 0) {
       vfxManager.spawnGimmickVfx(world.recentGimmicks);
+      cameraDirector.triggerImpactShake(0.35);
+    }
+    if (world.recentActions.length > 0) {
+      vfxManager.spawnActionVfx(world.recentActions);
+      for (const act of world.recentActions) {
+        if (act.type === 'wall_bounce') {
+          cameraDirector.triggerImpactShake(Math.min(0.65, act.intensity * 0.42));
+        } else if (act.type === 'xdash_start') {
+          cameraDirector.triggerImpactShake(0.42);
+        } else if (act.type === 'air_land') {
+          cameraDirector.triggerImpactShake(Math.min(0.4, act.intensity * 0.28));
+        }
+      }
     }
     for (let i = 0; i < 2; i += 1) {
       const bey = world.beys[i];
@@ -391,6 +404,7 @@ const animate = (now: number): void => {
           y: bey.pos.y + 0.35,
           z: bey.pos.z,
         });
+        cameraDirector.triggerImpactShake(0.85);
       }
     }
   }
@@ -466,7 +480,13 @@ const animate = (now: number): void => {
     dragLine,
   };
 
-  cameraDirector.update(rawDt, appMode, world.micro, assembleProgress);
+  cameraDirector.update(
+    rawDt,
+    appMode,
+    world.micro,
+    world.cameraCue,
+    assembleProgress,
+  );
   beyRenderer.sync(
     world.beys,
     world.phase,

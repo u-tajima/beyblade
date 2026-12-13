@@ -356,11 +356,17 @@ export class Hud {
       this.hitCounterEl.classList.remove('hidden');
     }
 
-    // ギミック発動コールアウト検出
+    // ギミック発動＆X-DASH コールアウト検出
     for (const ev of state.recentGimmicks) {
-      if (ev.beyId === 'player') {
-        this.gimmickCalloutText = ev.label;
-        this.gimmickCalloutKind = ev.isJust ? 'just' : 'skill';
+      this.gimmickCalloutText = ev.beyId === 'player' ? ev.label : `CPU ${ev.label}`;
+      this.gimmickCalloutKind = ev.isJust ? 'just' : 'skill';
+      this.gimmickCalloutTimer = 0.95;
+    }
+    for (const act of state.recentActions) {
+      if (act.type === 'xdash_start') {
+        this.gimmickCalloutText =
+          act.beyId === 'player' ? 'X-DASH!!' : 'CPU X-DASH!!';
+        this.gimmickCalloutKind = 'just';
         this.gimmickCalloutTimer = 0.85;
       }
     }
@@ -525,7 +531,9 @@ export class Hud {
     btn.classList.toggle('is-just', isJustChance);
     btn.classList.toggle('is-depleted', depleted);
 
-    if (st.gimmickId === 'mode_change') {
+    if (depleted) {
+      nameEl.textContent = 'USED';
+    } else if (st.gimmickId === 'mode_change') {
       nameEl.textContent = st.toggledAttackMode ? 'ATK → CTR' : 'CTR → ATK';
     } else if (isJustChance) {
       nameEl.textContent = 'JUST!';

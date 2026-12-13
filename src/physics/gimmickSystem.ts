@@ -32,55 +32,55 @@ export const GIMMICK_META: Record<AnyGimmickId, GimmickMeta> = {
     id: 'recoil_spring',
     nameJa: 'リコイル・スプリング',
     shortLabel: 'RECOIL',
-    hint: '衝突スロー中のジャスト入力で超反撃',
-    maxUses: 2,
-    durationSec: 1.6,
-    cooldownSec: 2.2,
+    hint: '1回限定：衝突スロー中のジャスト入力で超反撃＆打ち上げ',
+    maxUses: 1,
+    durationSec: 2.0,
+    cooldownSec: 1.0,
   },
   free_ring: {
     id: 'free_ring',
     nameJa: 'フリー・イナシア',
     shortLabel: 'FREE RING',
-    hint: '常時衝撃軽減＋発動で持久強化',
-    maxUses: 2,
-    durationSec: 3.5,
-    cooldownSec: 2.6,
+    hint: '1回限定：衝撃60%カット＆持久ブースト',
+    maxUses: 1,
+    durationSec: 4.5,
+    cooldownSec: 1.0,
   },
   wing_deploy: {
     id: 'wing_deploy',
     nameJa: 'ウイング展開',
     shortLabel: 'WING OPEN',
-    hint: '一時的に刃リーチ拡大（スタミナ消費増）',
-    maxUses: 2,
-    durationSec: 4.0,
-    cooldownSec: 2.8,
+    hint: '1回限定：刃リーチ大幅拡大＆超強打',
+    maxUses: 1,
+    durationSec: 5.0,
+    cooldownSec: 1.0,
   },
   mode_change: {
     id: 'mode_change',
     nameJa: '軸先モードチェンジ',
     shortLabel: 'MODE SHIFT',
-    hint: '高速アタック ⇔ 中央待機を切替',
-    maxUses: 2,
+    hint: '1回限定：超高速アタック解放 ⇔ 中央ロック切替',
+    maxUses: 1,
     durationSec: 0,
-    cooldownSec: 1.4,
+    cooldownSec: 1.0,
   },
   anchor_lock: {
     id: 'anchor_lock',
     nameJa: 'アンカーロック',
     shortLabel: 'ANCHOR',
-    hint: '質量＆摩擦爆増で吹き飛びを踏みとどまる',
-    maxUses: 2,
-    durationSec: 2.6,
-    cooldownSec: 2.8,
+    hint: '1回限定：超質量＆急ブレーキで場外から踏みとどまる',
+    maxUses: 1,
+    durationSec: 3.2,
+    cooldownSec: 1.0,
   },
   bearing_guard: {
     id: 'bearing_guard',
     nameJa: 'ベアリング・ガード',
     shortLabel: 'BEARING',
-    hint: '傾き復元＆回転維持を一時強化',
-    maxUses: 2,
-    durationSec: 3.2,
-    cooldownSec: 2.8,
+    hint: '1回限定：傾き強制復元＆回転維持を大幅強化',
+    maxUses: 1,
+    durationSec: 4.0,
+    cooldownSec: 1.0,
   },
 };
 
@@ -154,39 +154,51 @@ export function tryActivateGimmick(
 
   if (st.gimmickId === 'mode_change') {
     st.toggledAttackMode = !st.toggledAttackMode;
-    label = st.toggledAttackMode ? 'ATTACK MODE' : 'CENTER MODE';
-    // モード切替時に軽く進行速度を調整して体感を即座に出す
+    label = st.toggledAttackMode ? 'ATTACK OVERDRIVE!!' : 'CENTER LOCK!!';
     if (!st.toggledAttackMode) {
-      bey.vel.x *= 0.65;
-      bey.vel.z *= 0.65;
+      bey.vel.x *= 0.48;
+      bey.vel.z *= 0.48;
+      bey.omega = Math.min(bey.maxOmega, bey.omega + 5.0);
     } else {
       const r = Math.max(1e-4, Math.hypot(bey.pos.x, bey.pos.z));
       const tx = (-bey.pos.z / r) * bey.spinDir;
       const tz = (bey.pos.x / r) * bey.spinDir;
-      bey.vel.x += tx * 3.8;
-      bey.vel.z += tz * 3.8;
+      bey.vel.x += tx * 6.5;
+      bey.vel.z += tz * 6.5;
     }
   } else if (st.gimmickId === 'recoil_spring') {
     isJust = isSlowMotionWindow;
     st.activeTimer = meta.durationSec;
     st.justBoosted = isJust;
-    label = isJust ? 'JUST RECOIL' : 'RECOIL READY';
+    label = isJust ? 'JUST RECOIL!!' : 'RECOIL GUARD!!';
   } else if (st.gimmickId === 'anchor_lock') {
     st.activeTimer = meta.durationSec;
-    // 吹き飛び中なら即座に外向き速度を急ブレーキして踏みとどまる
     const r = Math.hypot(bey.pos.x, bey.pos.z);
-    if (r > 3.6) {
+    if (r > 3.4) {
       isJust = true;
-      label = 'JUST ANCHOR';
+      label = 'JUST ANCHOR!!';
+    } else {
+      label = 'ANCHOR LOCK!!';
     }
-    bey.vel.x *= 0.38;
-    bey.vel.z *= 0.38;
-    bey.tilt.x *= 0.5;
-    bey.tilt.z *= 0.5;
-    bey.tiltVel.x *= 0.25;
-    bey.tiltVel.z *= 0.25;
+    bey.vel.x *= 0.25;
+    bey.vel.z *= 0.25;
+    bey.tilt.x *= 0.35;
+    bey.tilt.z *= 0.35;
+    bey.tiltVel.x *= 0.2;
+    bey.tiltVel.z *= 0.2;
+  } else if (st.gimmickId === 'bearing_guard') {
+    st.activeTimer = meta.durationSec;
+    bey.tilt.x *= 0.4;
+    bey.tilt.z *= 0.4;
+    bey.omega = Math.min(bey.maxOmega, bey.omega + 4.5);
+    label = 'BEARING GUARD!!';
+  } else if (st.gimmickId === 'free_ring') {
+    st.activeTimer = meta.durationSec;
+    bey.omega = Math.min(bey.maxOmega, bey.omega + 3.5);
+    label = 'FREE INERTIA!!';
   } else {
     st.activeTimer = meta.durationSec;
+    label = 'WING DEPLOY!!';
   }
 
   outEvents.push({
@@ -223,7 +235,7 @@ export function stepGimmickTimers(bey: BeyState, dt: number): void {
   const wingActive =
     bey.gimmicks.mid.gimmickId === 'wing_deploy' &&
     bey.gimmicks.mid.activeTimer > 0;
-  const targetWing = wingActive ? 1.24 : 1.0;
+  const targetWing = wingActive ? 1.32 : 1.0;
   bey.visualWingScale += (targetWing - bey.visualWingScale) * Math.min(1, dt * 12);
 }
 
@@ -244,41 +256,39 @@ export function computeEffectiveModifiers(bey: BeyState): EffectiveBeyModifiers 
   const mid = bey.gimmicks.mid;
   const bot = bey.gimmicks.bottom;
 
-  // 中段ギミック効果
+  // 中段ギミック効果（1試合1回限定の切り札強化）
   if (mid.gimmickId === 'free_ring') {
-    // パッシブ常時軽減＋発動時さらに強化
-    incomingBurstMultiplier *= mid.activeTimer > 0 ? 0.48 : 0.78;
+    incomingBurstMultiplier *= mid.activeTimer > 0 ? 0.40 : 0.78;
     if (mid.activeTimer > 0) {
-      staminaDrainMultiplier *= 0.6;
-      recoveryMultiplier *= 1.35;
+      staminaDrainMultiplier *= 0.52;
+      recoveryMultiplier *= 1.5;
     }
   } else if (mid.gimmickId === 'wing_deploy' && mid.activeTimer > 0) {
-    radiusBonus += 0.13;
-    staminaDrainMultiplier *= 1.36;
+    radiusBonus += 0.16;
+    staminaDrainMultiplier *= 1.32;
   } else if (mid.gimmickId === 'recoil_spring' && mid.activeTimer > 0) {
     recoilActive = true;
     recoilJust = mid.justBoosted;
-    incomingBurstMultiplier *= mid.justBoosted ? 0.35 : 0.65;
+    incomingBurstMultiplier *= mid.justBoosted ? 0.28 : 0.58;
   }
 
   // 下段ギミック効果
   if (bot.gimmickId === 'mode_change') {
     if (bot.toggledAttackMode) {
-      frictionMultiplier *= 1.12;
+      frictionMultiplier *= 1.15;
     } else {
-      frictionMultiplier *= 0.42;
-      staminaDrainMultiplier *= 0.82;
-      recoveryMultiplier *= 1.18;
+      frictionMultiplier *= 0.38;
+      staminaDrainMultiplier *= 0.76;
+      recoveryMultiplier *= 1.28;
     }
   } else if (bot.gimmickId === 'anchor_lock' && bot.activeTimer > 0) {
-    massMultiplier *= 2.35;
-    frictionMultiplier *= 0.65;
-    recoveryMultiplier *= 2.1;
-    anchorBrakeDrag += 4.2;
+    massMultiplier *= 2.8;
+    frictionMultiplier *= 0.55;
+    recoveryMultiplier *= 2.4;
+    anchorBrakeDrag += 5.4;
   } else if (bot.gimmickId === 'bearing_guard') {
-    // パッシブ常時微軽減＋発動時ジャイロリカバリー
-    staminaDrainMultiplier *= bot.activeTimer > 0 ? 0.56 : 0.90;
-    recoveryMultiplier *= bot.activeTimer > 0 ? 2.2 : 1.12;
+    staminaDrainMultiplier *= bot.activeTimer > 0 ? 0.38 : 0.90;
+    recoveryMultiplier *= bot.activeTimer > 0 ? 2.6 : 1.12;
   }
 
   return {

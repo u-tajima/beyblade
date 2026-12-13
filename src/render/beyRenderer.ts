@@ -356,6 +356,10 @@ export class BeyRenderer {
         Math.sin(Math.min(tiltMag, Math.PI * 0.5)) * bey.radius * 0.42;
 
       visual.root.position.set(bey.pos.x, bey.pos.y + groundLift, bey.pos.z);
+      // 空中浮き上がり時、足元リングをすり鉢の床面に残すことで「宙に浮いた高さ」が一目でわかる！
+      visual.statusRing.position.y = 0.03 - bey.airOffsetY - groundLift;
+      const airScale = Math.max(0.55, 1.0 - bey.airOffsetY * 0.25);
+      visual.statusRing.scale.setScalar(airScale);
       visual.tiltGroup.rotation.set(bey.tilt.z, 0, -bey.tilt.x);
       visual.spinGroup.rotation.y =
         phase === 'ready' ? this.showcaseAngle : -bey.spinAngle;

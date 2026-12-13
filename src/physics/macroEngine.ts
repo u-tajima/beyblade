@@ -22,6 +22,7 @@ import type {
   BeyState,
   BurstDebrisState,
   BurstPieceState,
+  DynamicCameraCue,
   GimmickSlot,
   MacroWorldState,
   PolarProfile,
@@ -42,7 +43,24 @@ const MAX_ACTIVE_TILT_RAD = 0.56;
 const FALLEN_TILT_RAD = 1.24;
 const MAX_FALLEN_TILT_RAD = 1.36;
 const FINISH_OVERLAY_DELAY_SEC = 1.05;
-const WALL_RESTITUTION = 0.76;
+const WALL_RESTITUTION = 0.94;
+
+// ベイブレード X 式エクストリームダッシュ定数
+const XDASH_TOTAL_SEC = 0.78;
+const XDASH_RAIL_END_SEC = 0.38;
+const XDASH_COOLDOWN_SEC = 3.0;
+const SKILL_CAM_DURATION_SEC = 0.95;
+
+function createEmptyCameraCue(): DynamicCameraCue {
+  return {
+    kind: 'none',
+    targetBeyId: null,
+    targetPos: { x: 0, y: 0.4, z: 0 },
+    targetVel: { x: 0, z: 0 },
+    weight: 0,
+    airHeight: 0,
+  };
+}
 
 function computeMeanRadius(profile: PolarProfile): number {
   if (profile.radius.length === 0) return BASE_BEY_RADIUS;
@@ -159,6 +177,11 @@ function createBeyState(
     isStopped: false,
     isBursted: false,
     fallVelY: 0,
+    airOffsetY: 0,
+    airVelY: 0,
+    xDashTimer: 0,
+    xDashPhase: 'none',
+    xDashCooldown: 0.9,
     gimmicks: {
       mid: createGimmickSlotState('mid', loadout.mid.gimmickId),
       bottom: createGimmickSlotState('bottom', loadout.bottom.gimmickId),
@@ -241,6 +264,8 @@ export class MacroEngine {
   private state: MacroWorldState;
   private accumulator = 0;
   private pendingFinishTimer = -1;
+  private skillCamTimer = 0;
+  private skillCamTargetId: BeyId | null = null;
 
   private readonly cpuSelection: LoadoutSelection;
 
@@ -263,6 +288,8 @@ export class MacroEngine {
   ): void {
     this.accumulator = 0;
     this.pendingFinishTimer = -1;
+    this.skillCamTimer = 0;
+    this.skillCamTargetId = null;
     this.microEngine.reset();
     this.state = this.buildReadyState(playerTiltDeg, playerSelection);
   }
@@ -292,6 +319,8 @@ export class MacroEngine {
   ): void {
     this.accumulator = 0;
     this.pendingFinishTimer = -1;
+    this.skillCamTimer = 0;
+    this.skillCamTargetId = null;
     this.microEngine.reset();
 
     const cpuTiltDeg = 4 + Math.random() * 10;
@@ -332,23 +361,30 @@ export class MacroEngine {
       result: { winner: null, finishType: 'none' },
       recentCollisions: [],
       recentGimmicks: [],
+      recentActions: [],
       micro: this.microEngine.getCameraFocus(),
+      cameraCue: createEmptyCameraCue(),
     };
   }
 
   /**
-   * プレイヤーからの任意ギミック発動（中段／下段ボタン）
+   * プレイヤーからの任意ギミック発動（1試合1回限定・発動時は追従カメラ発動！）
    */
   public triggerPlayerGimmick(slot: GimmickSlot): boolean {
     if (this.state.phase !== 'running') return false;
     const isSlow = this.microEngine.getCameraFocus().active;
-    return tryActivateGimmick(
+    const ok = tryActivateGimmick(
       this.state.beys[0],
       slot,
       isSlow,
       this.state.elapsed,
       this.state.recentGimmicks,
     );
+    if (ok) {
+      this.skillCamTimer = SKILL_CAM_DURATION_SEC;
+      this.skillCamTargetId = 'player';
+    }
+    return ok;
   }
 
   /**
@@ -363,6 +399,14 @@ export class MacroEngine {
     const clampedDt = Math.min(Math.max(rawDeltaTime, 0), MAX_FRAME_DT);
     this.state.recentCollisions.length = 0;
     this.state.recentGimmicks.length = 0;
+    this.state.recentActions.length = 0;
+
+    if (this.skillCamTimer > 0) {
+      this.skillCamTimer = Math.max(0, this.skillCamTimer - clampedDt);
+      if (this.skillCamTimer === 0) {
+        this.skillCamTargetId = null;
+      }
+    }
 
     // 実時間進行（ヒットストップ解除・スロー余韻・シェイク減衰）
     this.microEngine.tickRealTime(
@@ -407,6 +451,7 @@ export class MacroEngine {
     }
 
     this.state.micro = this.microEngine.getCameraFocus();
+    this.state.cameraCue = this.computeDynamicCameraCue();
   }
 
   private buildReadyState(
@@ -442,27 +487,34 @@ export class MacroEngine {
       result: { winner: null, finishType: 'none' },
       recentCollisions: [],
       recentGimmicks: [],
+      recentActions: [],
       micro: this.microEngine.getCameraFocus(),
+      cameraCue: createEmptyCameraCue(),
     };
   }
 
   private stepFixed(dt: number): void {
     this.state.elapsed += dt;
 
-    // CPU の戦術ギミック判断
+    const prevGimmickLen = this.state.recentGimmicks.length;
     evaluateCpuGimmickAI(
       this.state.beys[1],
       this.microEngine.getCameraFocus().active,
       this.state.elapsed,
       this.state.recentGimmicks,
     );
-
-    for (const bey of this.state.beys) {
-      stepGimmickTimers(bey, dt);
-      this.integrateBey(bey, dt);
+    if (this.state.recentGimmicks.length > prevGimmickLen && this.skillCamTimer <= 0) {
+      this.skillCamTimer = SKILL_CAM_DURATION_SEC * 0.85;
+      this.skillCamTargetId = 'cpu';
     }
 
-    // 2層目（ミクロ衝突エンジン）による極座標＆高低差接触演算
+    for (let i = 0; i < 2; i += 1) {
+      const bey = this.state.beys[i];
+      const opponent = this.state.beys[i === 0 ? 1 : 0];
+      stepGimmickTimers(bey, dt);
+      this.integrateBey(bey, opponent, dt);
+    }
+
     this.microEngine.stepPhysics(
       dt,
       this.state.elapsed,
@@ -474,7 +526,67 @@ export class MacroEngine {
     this.checkMatchConclusion();
   }
 
-  private integrateBey(bey: BeyState, dt: number): void {
+  private computeDynamicCameraCue(): DynamicCameraCue {
+    const [player, cpu] = this.state.beys;
+
+    // 1. 空中浮き上がりローアングル（最優先：浮き上がりがくっきりわかる画角！）
+    const pAir = !player.isOut && !player.isBursted ? player.airOffsetY : 0;
+    const cAir = !cpu.isOut && !cpu.isBursted ? cpu.airOffsetY : 0;
+    const maxAir = Math.max(pAir, cAir);
+    if (maxAir > 0.14) {
+      const target = pAir >= cAir ? player : cpu;
+      return {
+        kind: 'air',
+        targetBeyId: target.id,
+        targetPos: { ...target.pos },
+        targetVel: { ...target.vel },
+        weight: Math.min(1, (maxAir - 0.1) / 0.35),
+        airHeight: maxAir,
+      };
+    }
+
+    // 2. 技（ギミック）発動追従カメラ
+    if (this.skillCamTimer > 0 && this.skillCamTargetId) {
+      const target = this.skillCamTargetId === 'player' ? player : cpu;
+      if (!target.isOut && !target.isBursted) {
+        const w =
+          this.skillCamTimer > SKILL_CAM_DURATION_SEC - 0.15
+            ? (SKILL_CAM_DURATION_SEC - this.skillCamTimer) / 0.15
+            : Math.min(1, this.skillCamTimer / 0.25);
+        return {
+          kind: 'skill',
+          targetBeyId: target.id,
+          targetPos: { ...target.pos },
+          targetVel: { ...target.vel },
+          weight: Math.max(0, Math.min(1, w)),
+          airHeight: target.airOffsetY,
+        };
+      }
+    }
+
+    // 3. エクストリームダッシュ（X-DASH）追従カメラ
+    const dashTarget =
+      player.xDashTimer > 0 ? player : cpu.xDashTimer > 0 ? cpu : null;
+    if (dashTarget && !dashTarget.isOut && !dashTarget.isBursted) {
+      const elapsedDash = XDASH_TOTAL_SEC - dashTarget.xDashTimer;
+      const w =
+        elapsedDash < 0.12
+          ? elapsedDash / 0.12
+          : Math.min(1, dashTarget.xDashTimer / 0.18);
+      return {
+        kind: 'xdash',
+        targetBeyId: dashTarget.id,
+        targetPos: { ...dashTarget.pos },
+        targetVel: { ...dashTarget.vel },
+        weight: Math.max(0, Math.min(1, w)),
+        airHeight: dashTarget.airOffsetY,
+      };
+    }
+
+    return createEmptyCameraCue();
+  }
+
+  private integrateBey(bey: BeyState, opponent: BeyState, dt: number): void {
     if (bey.isStopped) {
       // 横倒し停止後はその場で静かに減速・完全静止させる
       bey.vel.x *= 1 - 6.0 * dt;
@@ -553,40 +665,86 @@ export class MacroEngine {
       az += bey.tilt.x * bey.spinDir * precessDrive;
     }
 
-    // 3. 加速レール（エクストリームゾーン）ブースト＆中央切り込み
-    const tangentialVel = bey.vel.x * tx + bey.vel.z * tz;
-    const inRailZone =
-      r >= STADIUM_CONFIG.railInnerRadius &&
-      r <= STADIUM_CONFIG.railOuterRadius &&
-      bey.omega > 14 &&
-      tangentialVel > 2.8;
-
-    bey.onAccelRail = inRailZone;
-    if (inRailZone) {
-      const railBoost = 11.0 * spinFactor * (0.5 + effFriction);
-      ax += tx * railBoost;
-      az += tz * railBoost;
-      // レールから中央へ一気に切れ込むエクストリームダッシュ
-      ax += -rx * 15.0 * spinFactor;
-      az += -rz * 15.0 * spinFactor;
+    if (bey.xDashCooldown > 0) {
+      bey.xDashCooldown = Math.max(0, bey.xDashCooldown - dt);
     }
 
-    // 4. 減衰（アンカーロック中は強烈なブレーキで場外ギリギリで踏みとどまる）
-    const speed = Math.hypot(bey.vel.x, bey.vel.z);
-    const linearDrag =
-      0.34 +
-      effFriction * 0.24 +
-      mods.anchorBrakeDrag +
-      (bey.isScraping ? 1.8 : 0);
-    const quadDrag = 0.016 * speed;
-    const totalDrag = linearDrag + quadDrag;
-    ax -= bey.vel.x * totalDrag;
-    az -= bey.vel.z * totalDrag;
+    // 3. ベイブレード X 式エクストリームダッシュ（ギヤレール噛み合い爆走 → 中央強襲ダイブ）
+    const tangentialVel = bey.vel.x * tx + bey.vel.z * tz;
+    const inRailZone =
+      r >= STADIUM_CONFIG.railInnerRadius - 0.2 &&
+      r <= STADIUM_CONFIG.railOuterRadius + 0.12 &&
+      bey.airOffsetY < 0.14;
 
-    bey.vel.x += ax * dt;
-    bey.vel.z += az * dt;
+    if (
+      bey.xDashTimer <= 0 &&
+      bey.xDashCooldown <= 0 &&
+      !bey.isCollapsing &&
+      inRailZone &&
+      bey.omega > 18 &&
+      tangentialVel > 2.2
+    ) {
+      bey.xDashTimer = XDASH_TOTAL_SEC;
+      bey.xDashPhase = 'rail';
+      bey.xDashCooldown = XDASH_COOLDOWN_SEC;
+      this.state.recentActions.push({
+        type: 'xdash_start',
+        beyId: bey.id,
+        pos: { x: bey.pos.x, y: bey.pos.y + 0.3, z: bey.pos.z },
+        intensity: 1.2,
+      });
+    }
 
-    const maxSpeed = 26.0;
+    bey.onAccelRail = inRailZone || bey.xDashTimer > 0;
+
+    if (bey.xDashTimer > 0) {
+      bey.xDashTimer = Math.max(0, bey.xDashTimer - dt);
+      const dashElapsed = XDASH_TOTAL_SEC - bey.xDashTimer;
+
+      if (dashElapsed < XDASH_RAIL_END_SEC) {
+        // Phase 1: エクストリームライン（外周ギヤレール）に噛み合って超高速爆走！
+        bey.xDashPhase = 'rail';
+        const targetRailR = 5.15;
+        const radialErr = targetRailR - r;
+        const railSpeed = 20.5 + effFriction * 3.5;
+        bey.vel.x = tx * railSpeed + rx * radialErr * 10.0;
+        bey.vel.z = tz * railSpeed + rz * radialErr * 10.0;
+      } else {
+        // Phase 2: ギヤレールから相手（または中央）へ斜め一直線にエクストリーム突撃ダイブ！
+        if (bey.xDashPhase !== 'dive') {
+          bey.xDashPhase = 'dive';
+          const aimX = opponent.isOut ? 0 : opponent.pos.x;
+          const aimZ = opponent.isOut ? 0 : opponent.pos.z;
+          const dx = aimX - bey.pos.x;
+          const dz = aimZ - bey.pos.z;
+          const dLen = Math.max(1e-4, Math.hypot(dx, dz));
+          const diveSpeed = 19.5 + effFriction * 3.2;
+          bey.vel.x = (dx / dLen) * diveSpeed;
+          bey.vel.z = (dz / dLen) * diveSpeed;
+        }
+      }
+
+      if (bey.xDashTimer === 0) {
+        bey.xDashPhase = 'none';
+      }
+    } else {
+      // 通常時（非 X-DASH）：通常のすり鉢推進＋減衰
+      const speed = Math.hypot(bey.vel.x, bey.vel.z);
+      const linearDrag =
+        0.30 +
+        effFriction * 0.22 +
+        mods.anchorBrakeDrag +
+        (bey.isScraping ? 1.8 : 0);
+      const quadDrag = 0.014 * speed;
+      const totalDrag = linearDrag + quadDrag;
+      ax -= bey.vel.x * totalDrag;
+      az -= bey.vel.z * totalDrag;
+
+      bey.vel.x += ax * dt;
+      bey.vel.z += az * dt;
+    }
+
+    const maxSpeed = 34.0;
     const newSpeed = Math.hypot(bey.vel.x, bey.vel.z);
     if (newSpeed > maxSpeed) {
       const scale = maxSpeed / newSpeed;
@@ -597,9 +755,33 @@ export class MacroEngine {
     bey.pos.x += bey.vel.x * dt;
     bey.pos.z += bey.vel.z * dt;
 
-    // 5. 外周壁・オーバーポケット判定
+    // 空中浮き上がり物理（衝突アッパー・X-DASH被弾で空中に浮いて着地バウンド！）
+    if (bey.airOffsetY > 0 || bey.airVelY > 0) {
+      bey.airVelY -= GRAVITY * 0.92 * dt;
+      bey.airOffsetY += bey.airVelY * dt;
+      if (bey.airOffsetY <= 0) {
+        bey.airOffsetY = 0;
+        if (bey.airVelY < -2.4) {
+          this.state.recentActions.push({
+            type: 'air_land',
+            beyId: bey.id,
+            pos: {
+              x: bey.pos.x,
+              y: getStadiumHeight(Math.hypot(bey.pos.x, bey.pos.z)) + 0.05,
+              z: bey.pos.z,
+            },
+            intensity: Math.min(1.5, Math.abs(bey.airVelY) * 0.16),
+          });
+          bey.airVelY = -bey.airVelY * 0.30;
+        } else {
+          bey.airVelY = 0;
+        }
+      }
+    }
+
+    // 5. 外周壁バウンド（迫力あるリバウンド帰還）・オーバーポケット（場外吹き飛び）判定
     const nextR = Math.hypot(bey.pos.x, bey.pos.z);
-    const maxWallR = STADIUM_CONFIG.bowlRadius - bey.radius * 0.65;
+    const maxWallR = STADIUM_CONFIG.bowlRadius - bey.radius * 0.62;
     if (nextR > maxWallR) {
       const angle = Math.atan2(bey.pos.z, bey.pos.x);
       const inPocket = isAngleInOverPocket(angle);
@@ -607,9 +789,15 @@ export class MacroEngine {
         (bey.vel.x * bey.pos.x + bey.vel.z * bey.pos.z) / Math.max(nextR, 1e-5);
 
       if (inPocket) {
-        if (radialOutVel > 6.2 || nextR >= STADIUM_CONFIG.overRadius) {
+        if (
+          radialOutVel > 5.6 ||
+          bey.airOffsetY > 0.25 ||
+          nextR >= STADIUM_CONFIG.overRadius
+        ) {
           bey.isOut = true;
-          bey.fallVelY = Math.max(1.2, radialOutVel * 0.35);
+          bey.fallVelY = Math.max(1.8, bey.airVelY + radialOutVel * 0.32);
+          bey.xDashTimer = 0;
+          bey.xDashPhase = 'none';
           return;
         }
         const nx = bey.pos.x / nextR;
@@ -617,13 +805,18 @@ export class MacroEngine {
         bey.pos.x = nx * maxWallR;
         bey.pos.z = nz * maxWallR;
         if (radialOutVel > 0) {
-          bey.vel.x -= (1 + WALL_RESTITUTION * 0.65) * radialOutVel * nx;
-          bey.vel.z -= (1 + WALL_RESTITUTION * 0.65) * radialOutVel * nz;
+          bey.vel.x -= (1 + WALL_RESTITUTION * 0.72) * radialOutVel * nx;
+          bey.vel.z -= (1 + WALL_RESTITUTION * 0.72) * radialOutVel * nz;
         }
       } else {
-        if (radialOutVel > 19.5 && nextR > STADIUM_CONFIG.overRadius) {
+        if (
+          (bey.airOffsetY > 0.65 && radialOutVel > 8.5) ||
+          (radialOutVel > 17.5 && nextR > STADIUM_CONFIG.overRadius)
+        ) {
           bey.isOut = true;
-          bey.fallVelY = 2.5;
+          bey.fallVelY = Math.max(2.6, bey.airVelY + 2.0);
+          bey.xDashTimer = 0;
+          bey.xDashPhase = 'none';
           return;
         }
 
@@ -635,15 +828,28 @@ export class MacroEngine {
         if (radialOutVel > 0) {
           bey.vel.x -= (1 + WALL_RESTITUTION) * radialOutVel * nx;
           bey.vel.z -= (1 + WALL_RESTITUTION) * radialOutVel * nz;
-          bey.tiltVel.x += nx * radialOutVel * 0.04;
-          bey.tiltVel.z += nz * radialOutVel * 0.04;
-          bey.omega = Math.max(0, bey.omega - radialOutVel * 0.14);
+          bey.tiltVel.x += nx * radialOutVel * 0.045;
+          bey.tiltVel.z += nz * radialOutVel * 0.045;
+          bey.omega = Math.max(0, bey.omega - radialOutVel * 0.1);
+
+          if (radialOutVel > 4.0) {
+            this.state.recentActions.push({
+              type: 'wall_bounce',
+              beyId: bey.id,
+              pos: {
+                x: nx * STADIUM_CONFIG.bowlRadius,
+                y: getStadiumHeight(STADIUM_CONFIG.bowlRadius) + bey.airOffsetY + 0.3,
+                z: nz * STADIUM_CONFIG.bowlRadius,
+              },
+              intensity: Math.min(1.6, radialOutVel * 0.12),
+            });
+          }
         }
       }
     }
 
     const finalR = Math.hypot(bey.pos.x, bey.pos.z);
-    bey.pos.y = getStadiumHeight(finalR);
+    bey.pos.y = getStadiumHeight(finalR) + bey.airOffsetY;
 
     // 6. 姿勢（傾き）のジャイロ安定・歳差運動拡大・自然な横倒し
     if (bey.omega <= COLLAPSE_OMEGA) {

@@ -156,6 +156,16 @@ export interface BeyState {
   isBursted: boolean;
   /** 場外落下中の鉛直速度 */
   fallVelY: number;
+  /** 衝突で空中に浮き上がっている高さ（すり鉢表面からのオフセット） */
+  airOffsetY: number;
+  /** 空中浮き上がり中の鉛直速度 */
+  airVelY: number;
+  /** エクストリームダッシュ残り時間（> 0 なら X-DASH 発動中） */
+  xDashTimer: number;
+  /** エクストリームダッシュフェーズ（rail: 外周ギヤ爆走 / dive: 中央強襲突撃） */
+  xDashPhase: 'none' | 'rail' | 'dive';
+  /** エクストリームダッシュ再発動クールダウン */
+  xDashCooldown: number;
   /** 中段・下段ギミックランタイム状態 */
   gimmicks: {
     mid: GimmickSlotState;
@@ -196,6 +206,25 @@ export interface GimmickTriggerEvent {
   timestamp: number;
 }
 
+export interface ActionVfxEvent {
+  type: 'xdash_start' | 'wall_bounce' | 'air_land';
+  beyId: BeyId;
+  pos: Vec3;
+  intensity: number;
+}
+
+export interface DynamicCameraCue {
+  /** 現在フォーカスすべき演出種別（優先順: air > skill > xdash > none） */
+  kind: 'none' | 'xdash' | 'skill' | 'air';
+  targetBeyId: BeyId | null;
+  targetPos: Vec3;
+  targetVel: Vec2;
+  /** 演出強度 0..1 */
+  weight: number;
+  /** 空中浮き上がり高さ（ローアングル調整用） */
+  airHeight: number;
+}
+
 export type MicroPhase = 'idle' | 'approach' | 'hitstop' | 'followthrough';
 
 export interface MicroCameraFocus {
@@ -233,5 +262,7 @@ export interface MacroWorldState {
   result: MatchResult;
   recentCollisions: CollisionEvent[];
   recentGimmicks: GimmickTriggerEvent[];
+  recentActions: ActionVfxEvent[];
   micro: MicroCameraFocus;
+  cameraCue: DynamicCameraCue;
 }

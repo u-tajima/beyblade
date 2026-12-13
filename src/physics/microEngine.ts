@@ -47,6 +47,8 @@ interface PendingImpactWriteback {
   burstDamageB: number;
   separationA: Vec2;
   separationB: Vec2;
+  launchAirVelA: number;
+  launchAirVelB: number;
   event: CollisionEvent;
 }
 
@@ -149,16 +151,31 @@ function computeMicroImpact(
     }
   }
 
-  // 反発係数の算出（刃の噛み合い条件を満たせば 1.0 超えのアニメ的反発を許可: AGENTS.md 3.3）
-  let restitution = 0.88 + bladeEngagement * 0.42;
-  if (kind === 'clash' && bladeEngagement > 0.45) {
-    // 正面からの刃噛み合いクラッシュは超反発（最大 1.42）
-    restitution = Math.min(1.42, 1.06 + bladeEngagement * 0.36);
+  // 反発係数の算出（ド派手な弾き飛ばし＆壁リバウンド＆オーバーフィニッシュを実現！）
+  const xDashA = a.xDashTimer > 0;
+  const xDashB = b.xDashTimer > 0;
+  let restitution = 1.08 + bladeEngagement * 0.44;
+  if (kind === 'clash' && bladeEngagement > 0.35) {
+    restitution = Math.min(1.62, 1.24 + bladeEngagement * 0.38);
   } else if (kind === 'upper') {
-    restitution = Math.min(1.32, 0.98 + bladeEngagement * 0.34);
+    restitution = Math.min(1.52, 1.16 + bladeEngagement * 0.36);
   } else if (kind === 'smash') {
-    // スマッシュはやや吹き飛ばし控えめでスタミナ削り特化
-    restitution = Math.min(1.12, 0.86 + bladeEngagement * 0.24);
+    restitution = Math.min(1.32, 1.02 + bladeEngagement * 0.3);
+  }
+
+  // X-DASH 突撃ヒット時は超絶吹っ飛びブースト！
+  let xDashMultiplierA = 1.0;
+  let xDashMultiplierB = 1.0;
+  if (xDashA && !xDashB) {
+    restitution = Math.min(1.92, restitution * 1.32);
+    xDashMultiplierA = 0.55;
+    xDashMultiplierB = 1.48;
+  } else if (xDashB && !xDashA) {
+    restitution = Math.min(1.92, restitution * 1.32);
+    xDashMultiplierB = 0.55;
+    xDashMultiplierA = 1.48;
+  } else if (xDashA && xDashB) {
+    restitution = Math.min(2.05, restitution * 1.45);
   }
 
   // リコイル・スプリングのカウンター判定（相手衝撃を反転・増幅して跳ね返す）
@@ -170,18 +187,18 @@ function computeMicroImpact(
 
   if (modA.recoilActive && !modB.recoilActive) {
     recoilCounteredBy = a.id;
-    const boost = modA.recoilJust ? 1.55 : 1.25;
-    restitution = Math.min(1.65, restitution * boost);
-    recoilMultiplierA = 0.45; // 自分は踏みとどまり
-    recoilMultiplierB = boost; // 相手を大きく跳ね返す
-    recoilExtraBurstOnB = modA.recoilJust ? 28 : 14;
+    const boost = modA.recoilJust ? 1.75 : 1.38;
+    restitution = Math.min(2.05, restitution * boost);
+    recoilMultiplierA = 0.38;
+    recoilMultiplierB = boost;
+    recoilExtraBurstOnB = modA.recoilJust ? 34 : 18;
   } else if (modB.recoilActive && !modA.recoilActive) {
     recoilCounteredBy = b.id;
-    const boost = modB.recoilJust ? 1.55 : 1.25;
-    restitution = Math.min(1.65, restitution * boost);
-    recoilMultiplierB = 0.45;
+    const boost = modB.recoilJust ? 1.75 : 1.38;
+    restitution = Math.min(2.05, restitution * boost);
+    recoilMultiplierB = 0.38;
     recoilMultiplierA = boost;
-    recoilExtraBurstOnA = modB.recoilJust ? 28 : 14;
+    recoilExtraBurstOnA = modB.recoilJust ? 34 : 18;
   }
 
   // めり込み補正量（極座標上の実効接触半径基準・質量倍率反映）
@@ -203,35 +220,38 @@ function computeMicroImpact(
   // 相対速度の法線成分
   const rvx = b.vel.x - a.vel.x;
   const rvz = b.vel.z - a.vel.z;
-  const velAlongNormal = Math.min(-0.8, rvx * nx + rvz * nz);
+  const velAlongNormal = Math.min(-1.2, rvx * nx + rvz * nz);
 
-  // 刃の噛み合いと回転エネルギーによる吹き飛ばしブースト
-  const bladeKick = (0.042 + bladeEngagement * 0.058) * spinSum;
+  // 刃の噛み合いと回転エネルギーによる強烈な吹き飛ばしブースト
+  const bladeKick = (0.072 + bladeEngagement * 0.088) * spinSum;
   const impulseMag =
     (-(1 + restitution) * velAlongNormal + bladeKick) / totalInvMass;
 
   // 回転方向の擦れによる接線方向の弾き
   const spinTangentialKick =
-    (a.omega * a.spinDir + b.omega * b.spinDir) * (0.015 + bladeEngagement * 0.016);
+    (a.omega * a.spinDir + b.omega * b.spinDir) * (0.02 + bladeEngagement * 0.022);
+
+  const multA = recoilMultiplierA * xDashMultiplierA;
+  const multB = recoilMultiplierB * xDashMultiplierB;
 
   const newVelA: Vec2 = {
     x:
       a.vel.x -
-      impulseMag * invMassA * recoilMultiplierA * nx -
+      impulseMag * invMassA * multA * nx -
       tx * spinTangentialKick * invMassA,
     z:
       a.vel.z -
-      impulseMag * invMassA * recoilMultiplierA * nz -
+      impulseMag * invMassA * multA * nz -
       tz * spinTangentialKick * invMassA,
   };
   const newVelB: Vec2 = {
     x:
       b.vel.x +
-      impulseMag * invMassB * recoilMultiplierB * nx +
+      impulseMag * invMassB * multB * nx +
       tx * spinTangentialKick * invMassB,
     z:
       b.vel.z +
-      impulseMag * invMassB * recoilMultiplierB * nz +
+      impulseMag * invMassB * multB * nz +
       tz * spinTangentialKick * invMassB,
   };
 
@@ -285,6 +305,45 @@ function computeMicroImpact(
     }
   }
 
+  // 空中打ち上げホップ速度の算出（アッパー・X-DASH・リコイル・強クラッシュで空中に浮き上がる！）
+  let launchAirVelA = 0;
+  let launchAirVelB = 0;
+  if (kind === 'upper' && upperSide) {
+    const hop = 6.2 + intensity * 2.2;
+    if (upperSide === 'a') {
+      launchAirVelB = hop;
+      launchAirVelA = 1.8;
+    } else {
+      launchAirVelA = hop;
+      launchAirVelB = 1.8;
+    }
+  } else if (kind === 'clash' && intensity > 0.75) {
+    launchAirVelA = 3.6 + intensity * 1.9;
+    launchAirVelB = 3.6 + intensity * 1.9;
+  } else if (kind === 'smash' && smashSide) {
+    // スマッシュは叩きつけつつ反動で攻撃側がわずかに跳ね上がる
+    if (smashSide === 'a') {
+      launchAirVelA = 3.2;
+      launchAirVelB = 1.2;
+    } else {
+      launchAirVelB = 3.2;
+      launchAirVelA = 1.2;
+    }
+  }
+
+  if (xDashA && !xDashB) {
+    launchAirVelB = Math.max(launchAirVelB, 7.6);
+  } else if (xDashB && !xDashA) {
+    launchAirVelA = Math.max(launchAirVelA, 7.6);
+  }
+  if (recoilCounteredBy === a.id) {
+    launchAirVelB = Math.max(launchAirVelB, 8.6);
+    launchAirVelA = 0;
+  } else if (recoilCounteredBy === b.id) {
+    launchAirVelA = Math.max(launchAirVelA, 8.6);
+    launchAirVelB = 0;
+  }
+
   // ギミック軽減・カウンター追加バーストを反映
   burstDamageA = (burstDamageA + recoilExtraBurstOnA) * modA.incomingBurstMultiplier;
   burstDamageB = (burstDamageB + recoilExtraBurstOnB) * modB.incomingBurstMultiplier;
@@ -292,15 +351,15 @@ function computeMicroImpact(
   const deltaTiltVelA: Vec2 = { x: -nx * tiltMagA, z: -nz * tiltMagA };
   const deltaTiltVelB: Vec2 = { x: nx * tiltMagB, z: nz * tiltMagB };
 
-  // ヒットストップ（噛み合いが大きい・リコイル炸裂ほど 3〜5 フレーム停止: DESIGN.md 5.2）
+  // ヒットストップ（噛み合いが大きい・X-DASH・リコイル炸裂ほど 4〜5 フレーム停止）
   const hitstopFrames =
-    recoilCounteredBy !== null
+    recoilCounteredBy !== null || xDashA || xDashB
       ? 5
-      : bladeEngagement >= 0.68
+      : bladeEngagement >= 0.65
         ? 5
-        : bladeEngagement >= 0.42
+        : bladeEngagement >= 0.4
           ? 4
-          : bladeEngagement >= 0.22
+          : bladeEngagement >= 0.2
             ? 3
             : 2;
 
@@ -321,9 +380,14 @@ function computeMicroImpact(
     burstDamageB,
     separationA,
     separationB,
+    launchAirVelA,
+    launchAirVelB,
     event: {
       pos: midPos,
-      intensity: recoilCounteredBy !== null ? Math.min(2.0, intensity * 1.35) : intensity,
+      intensity:
+        recoilCounteredBy !== null || xDashA || xDashB
+          ? Math.min(2.2, intensity * 1.4)
+          : intensity,
       timestamp: elapsed,
       kind,
       bladeEngagement,
@@ -348,10 +412,40 @@ function applyMicroWriteback(
   b.pos.x += wb.separationB.x;
   b.pos.z += wb.separationB.z;
 
-  a.vel.x = wb.newVelA.x;
-  a.vel.z = wb.newVelA.z;
-  b.vel.x = wb.newVelB.x;
-  b.vel.z = wb.newVelB.z;
+  const clampVel = (v: Vec2): Vec2 => {
+    const s = Math.hypot(v.x, v.z);
+    if (s > 34.0) {
+      const k = 34.0 / s;
+      return { x: v.x * k, z: v.z * k };
+    }
+    return v;
+  };
+  const cvA = clampVel(wb.newVelA);
+  const cvB = clampVel(wb.newVelB);
+  a.vel.x = cvA.x;
+  a.vel.z = cvA.z;
+  b.vel.x = cvB.x;
+  b.vel.z = cvB.z;
+
+  // 空中打ち上げホップを反映（アンカーロック中は浮き上がりを大幅抑制）
+  const modA = computeEffectiveModifiers(a);
+  const modB = computeEffectiveModifiers(b);
+  if (wb.launchAirVelA > 0) {
+    a.airVelY = Math.max(a.airVelY, wb.launchAirVelA / Math.sqrt(modA.massMultiplier));
+  }
+  if (wb.launchAirVelB > 0) {
+    b.airVelY = Math.max(b.airVelY, wb.launchAirVelB / Math.sqrt(modB.massMultiplier));
+  }
+
+  // X-DASH 衝突後はダッシュ終了（次の突撃に備える）
+  if (a.xDashTimer > 0) {
+    a.xDashTimer = 0;
+    a.xDashPhase = 'none';
+  }
+  if (b.xDashTimer > 0) {
+    b.xDashTimer = 0;
+    b.xDashPhase = 'none';
+  }
 
   a.omega = Math.max(a.isCollapsing ? 0 : 4.5, a.omega + wb.deltaOmegaA);
   b.omega = Math.max(b.isCollapsing ? 0 : 4.5, b.omega + wb.deltaOmegaB);

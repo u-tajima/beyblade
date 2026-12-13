@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  ActionVfxEvent,
   BeyId,
   BeyState,
   CollisionEvent,
@@ -202,8 +203,13 @@ export class VfxManager {
       const speed = Math.hypot(bey.vel.x, bey.vel.z);
       const gimmickActive =
         bey.gimmicks.mid.activeTimer > 0 || bey.gimmicks.bottom.activeTimer > 0;
+      const isXDash = bey.xDashTimer > 0;
       const baseWidth =
-        0.18 + Math.min(0.24, speed * 0.022) + (bey.onAccelRail ? 0.14 : 0) + (gimmickActive ? 0.10 : 0);
+        0.18 +
+        Math.min(0.24, speed * 0.022) +
+        (bey.onAccelRail ? 0.14 : 0) +
+        (gimmickActive ? 0.12 : 0) +
+        (isXDash ? 0.30 : 0);
 
       const y = bey.pos.y + 0.26;
       const head = trail.samples[0];
@@ -219,8 +225,16 @@ export class VfxManager {
         this.rebuildRibbonGeometry(trail);
       }
 
-      // 走行中の火花エミッター（高速走行・加速レール・床擦れ時に粒子が舞う）
-      const emitRate = bey.isScraping ? 26 : bey.onAccelRail ? 22 : speed > 4.5 ? 10 : 0;
+      // 走行中の火花エミッター（X-DASH中は凄まじいギヤ火花を連射！）
+      const emitRate = isXDash
+        ? 42
+        : bey.isScraping
+          ? 26
+          : bey.onAccelRail
+            ? 22
+            : speed > 4.5
+              ? 10
+              : 0;
       if (emitRate > 0) {
         trail.sparkEmitAcc += emitRate * dt;
         while (trail.sparkEmitAcc >= 1) {
@@ -277,8 +291,26 @@ export class VfxManager {
         : ev.slot === 'mid'
           ? 0xf472b6
           : 0x38bdf8;
-      this.spawnRing(ev.pos, mainHex, 0.36, 0.6, ev.isJust ? 3.8 : 2.6);
-      this.spawnSparkBurst(ev.pos, mainHex, 0xffffff, ev.isJust ? 22 : 12, 4.5, 3.6);
+      this.spawnRing(ev.pos, mainHex, 0.42, 0.65, ev.isJust ? 4.4 : 3.4);
+      this.spawnRing(ev.pos, 0xffffff, 0.28, 0.35, 2.2);
+      this.spawnSparkBurst(ev.pos, mainHex, 0xffffff, ev.isJust ? 28 : 18, 5.2, 4.0);
+    }
+  }
+
+  public spawnActionVfx(events: readonly ActionVfxEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'xdash_start') {
+        const mainHex = ev.beyId === 'player' ? 0x38bdf8 : 0xff8c42;
+        this.spawnRing(ev.pos, mainHex, 0.40, 0.6, 4.2);
+        this.spawnRing(ev.pos, 0xffffff, 0.26, 0.4, 2.5);
+        this.spawnSparkBurst(ev.pos, mainHex, 0xfef08a, 24, 6.4, 3.6);
+      } else if (ev.type === 'wall_bounce') {
+        this.spawnRing(ev.pos, 0xfbbf24, 0.30, 0.45, 2.8 + ev.intensity * 0.8);
+        this.spawnSparkBurst(ev.pos, 0xff9f1c, 0xffffff, 18, 5.5, 3.5);
+      } else if (ev.type === 'air_land') {
+        this.spawnRing(ev.pos, 0x7dd3fc, 0.30, 0.5, 2.6 + ev.intensity * 0.8);
+        this.spawnSparkBurst(ev.pos, 0x38bdf8, 0xfbbf24, 12, 3.8, 2.2);
+      }
     }
   }
 
