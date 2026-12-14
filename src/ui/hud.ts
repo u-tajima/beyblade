@@ -487,7 +487,7 @@ export class Hud {
     } else {
       this.shootCue.classList.add('hidden');
       this.lastCueText = '';
-      this.readyHint.textContent = '長押し 3・2・1・GO.... → SHOOOOT で紐を下へ引く';
+      this.readyHint.textContent = '長押し 3・2・1・GO.... → 紐を下へ引く';
     }
 
     // 本家風ランチャーアンカー＆伸びる紐＋T字プルハンドル描画
