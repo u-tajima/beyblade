@@ -666,18 +666,18 @@ export class MacroEngine {
   private computeDynamicCameraCue(): DynamicCameraCue {
     const [player, cpu] = this.state.beys;
 
-    // 1. 空中浮き上がりローアングル（最優先：浮き上がりがくっきりわかる画角！）
+    // 1. 空中浮き上がりローアングル（本当に大きく打ち上がった決定的な瞬間のみ発動！）
     const pAir = !player.isOut && !player.isBursted ? player.airOffsetY : 0;
     const cAir = !cpu.isOut && !cpu.isBursted ? cpu.airOffsetY : 0;
     const maxAir = Math.max(pAir, cAir);
-    if (maxAir > 0.14) {
+    if (maxAir > 0.28) {
       const target = pAir >= cAir ? player : cpu;
       return {
         kind: 'air',
         targetBeyId: target.id,
         targetPos: { ...target.pos },
         targetVel: { ...target.vel },
-        weight: Math.min(1, (maxAir - 0.1) / 0.35),
+        weight: Math.min(1, (maxAir - 0.24) / 0.40),
         airHeight: maxAir,
       };
     }

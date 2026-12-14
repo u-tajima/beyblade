@@ -136,9 +136,9 @@ function computeMicroImpact(
     const lowSample = lowIsA ? sampleA : sampleB;
     const highSample = lowIsA ? sampleB : sampleA;
 
-    // 低い側のアッパー刃（+slopeAngle）と高い側のスマッシュ刃（-slopeAngle）の強さを比較
-    const upperScore = Math.max(0, lowSample.slopeAngle) + lowSample.protrusion * 3.0 + 0.15;
-    const smashScore = Math.max(0, -highSample.slopeAngle) + highSample.protrusion * 3.0 + 0.12;
+    // 低い側のアッパー刃（+slopeAngle）と高い側のスマッシュ刃（-slopeAngle）の強さを対等に比較
+    const upperScore = Math.max(0, lowSample.slopeAngle) * 1.15 + lowSample.protrusion * 2.8 + 0.08;
+    const smashScore = Math.max(0, -highSample.slopeAngle) * 1.15 + highSample.protrusion * 2.8 + 0.08;
 
     if (upperScore >= smashScore) {
       kind = 'upper';
@@ -366,42 +366,56 @@ function computeMicroImpact(
   burstDamageA *= modB.attackMultiplier;
 
   // 空中打ち上げホップ速度の算出
-  // 通常アッパーでは壁より低く(0.45〜0.78)浮いてローアングルが映え、X-DASH・ジャスト反撃等の超強打時のみ稀に壁越え高度(>1.08)へ！
+  // ・smash 側（上から叩きつける高いベイ）の無条件ホップは廃止（高い中段で毎回跳ねるのを防止）
+  // ・軽い接触や後半の低回転では浮かない（高エネルギー＆アッパー刃噛み合い／X-DASH／反撃カウンター時のみ！）
   let launchAirVelA = 0;
   let launchAirVelB = 0;
-  if (kind === 'upper' && upperSide) {
-    const targetDmg = upperSide === 'a' ? damageRatioB : damageRatioA;
-    const hop = 4.2 + intensity * 1.15 + targetDmg * 1.65;
-    if (upperSide === 'a') {
-      launchAirVelB = hop;
-      launchAirVelA = 1.4;
-    } else {
-      launchAirVelA = hop;
-      launchAirVelB = 1.4;
+  const highEnergyHit = approachSpeed >= 5.2 && spinSum >= 62;
+
+  if (kind === 'upper' && upperSide && highEnergyHit) {
+    const lowSample = upperSide === 'a' ? sampleA : sampleB;
+    const attackerCharge = upperSide === 'a' ? chargeVelA : chargeVelB;
+    const hasUpperBlade = lowSample.slopeAngle > 0.08 || lowSample.protrusion > 0.09;
+    if (hasUpperBlade && attackerCharge >= 2.8) {
+      const targetDmg = upperSide === 'a' ? damageRatioB : damageRatioA;
+      const bladeFactor = Math.min(1, Math.max(0, lowSample.slopeAngle) * 2.2 + 0.45);
+      const hop = (4.0 + intensity * 1.15 + targetDmg * 1.45) * bladeFactor;
+      if (upperSide === 'a') {
+        launchAirVelB = hop;
+      } else {
+        launchAirVelA = hop;
+      }
     }
-  } else if (kind === 'clash' && intensity > 0.92) {
-    launchAirVelA = 3.0 + intensity * 1.15;
-    launchAirVelB = 3.0 + intensity * 1.15;
-  } else if (kind === 'smash' && smashSide) {
-    if (smashSide === 'a') {
-      launchAirVelA = 2.5;
-      launchAirVelB = 0.9;
-    } else {
-      launchAirVelB = 2.5;
-      launchAirVelA = 0.9;
-    }
+  } else if (
+    kind === 'clash' &&
+    intensity > 1.25 &&
+    approachSpeed > 7.8 &&
+    spinSum > 74
+  ) {
+    // 同高さでの超強烈な正面激突時のみ軽く跳ね上がる
+    const hop = 3.2 + (intensity - 1.2) * 1.8;
+    launchAirVelA = hop;
+    launchAirVelB = hop;
   }
 
+  // 必殺ヒット（X-DASH 直撃・反撃カウンター炸裂）では豪快に打ち上げる
+  const airSpinScale = Math.max(0.45, Math.min(1, spinSum / 90));
   if (xDashA && !xDashB) {
-    launchAirVelB = Math.max(launchAirVelB, 6.8 + damageRatioB * 1.8);
+    launchAirVelB = Math.max(launchAirVelB, (6.8 + damageRatioB * 1.6) * airSpinScale);
   } else if (xDashB && !xDashA) {
-    launchAirVelA = Math.max(launchAirVelA, 6.8 + damageRatioA * 1.8);
+    launchAirVelA = Math.max(launchAirVelA, (6.8 + damageRatioA * 1.6) * airSpinScale);
   }
   if (recoilCounteredBy === a.id) {
-    launchAirVelB = Math.max(launchAirVelB, modA.recoilJust ? 7.8 + damageRatioB * 1.2 : 5.8);
+    launchAirVelB = Math.max(
+      launchAirVelB,
+      (modA.recoilJust ? 7.8 + damageRatioB * 1.2 : 5.6) * airSpinScale,
+    );
     launchAirVelA = 0;
   } else if (recoilCounteredBy === b.id) {
-    launchAirVelA = Math.max(launchAirVelA, modB.recoilJust ? 7.8 + damageRatioA * 1.2 : 5.8);
+    launchAirVelA = Math.max(
+      launchAirVelA,
+      (modB.recoilJust ? 7.8 + damageRatioA * 1.2 : 5.6) * airSpinScale,
+    );
     launchAirVelB = 0;
   }
 
