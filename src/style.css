@@ -83,6 +83,92 @@ body {
   margin-bottom: 8px;
 }
 
+.custom-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.custom-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.custom-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.custom-collection {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 9px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  font-size: 12px;
+  font-weight: 900;
+  color: #fef08a;
+  letter-spacing: 0.04em;
+}
+
+.coin-pill-sm {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.open-gacha-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #fbbf24;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.92), rgba(245, 158, 11, 0.95));
+  color: #fffbeb;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  border-radius: 6px;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+}
+
+.open-gacha-btn:active {
+  transform: scale(0.95);
+}
+
+.open-gacha-btn.pulse-hint {
+  animation: gachaPulse 0.45s ease-in-out 2;
+}
+
+@keyframes gachaPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    transform: scale(1.1);
+    box-shadow: 0 0 22px rgba(254, 240, 138, 0.95);
+  }
+}
+
 .custom-badge {
   font-size: 11px;
   font-weight: 900;
@@ -94,11 +180,30 @@ body {
 .custom-gimmicks {
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: #fbbf24;
+  margin-bottom: 6px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.lock-toast {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  transform: translateX(-50%);
+  z-index: 25;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.8);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
 }
 
 .stat-grid {
@@ -183,6 +288,11 @@ body {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
+  max-height: 152px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.4) transparent;
 }
 
 .part-card {
@@ -192,8 +302,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: 46px;
+  gap: 1px;
+  min-height: 54px;
   padding: 5px 4px 5px 7px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(12, 22, 40, 0.88);
@@ -201,6 +311,67 @@ body {
   cursor: pointer;
   border-radius: 9px;
   transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.part-card.rarity-r {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.part-card.rarity-sr {
+  border-color: rgba(192, 132, 252, 0.58);
+  background: linear-gradient(180deg, rgba(88, 28, 135, 0.26), rgba(12, 22, 40, 0.92));
+}
+
+.part-card.rarity-ssr {
+  border-color: rgba(251, 191, 36, 0.85);
+  background: linear-gradient(180deg, rgba(180, 83, 9, 0.34), rgba(15, 23, 42, 0.94));
+  box-shadow: inset 0 0 10px rgba(251, 191, 36, 0.24);
+}
+
+.part-card.locked {
+  opacity: 0.48;
+  filter: grayscale(0.45);
+}
+
+.part-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.part-lock-icon {
+  display: inline-flex;
+  color: #94a3b8;
+}
+
+.rarity-pill {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 13px;
+}
+
+.rarity-pill.rarity-n {
+  background: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.rarity-pill.rarity-r {
+  background: rgba(14, 165, 233, 0.28);
+  color: #7dd3fc;
+}
+
+.rarity-pill.rarity-sr {
+  background: rgba(168, 85, 247, 0.34);
+  color: #e9d5ff;
+}
+
+.rarity-pill.rarity-ssr {
+  background: linear-gradient(90deg, #f59e0b, #fef08a);
+  color: #451a03;
 }
 
 .part-card-bar {
@@ -1036,12 +1207,27 @@ body {
   border-bottom-color: rgba(250, 204, 21, 0.85);
 }
 
+.result-reward {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.3);
+}
+
 .result-actions {
   width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1.6fr;
-  gap: 8px;
-  margin-top: 6px;
+  grid-template-columns: 1fr 1fr 1.35fr;
+  gap: 6px;
+  margin-top: 4px;
 }
 
 .cyber-btn-secondary {
@@ -1049,16 +1235,474 @@ body {
   border: 1px solid rgba(56, 189, 248, 0.55);
   background: rgba(12, 24, 44, 0.88);
   color: #bae6fd;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   cursor: pointer;
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.cyber-btn-gacha {
+  height: 46px;
+  border: 1px solid rgba(251, 191, 36, 0.8);
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(217, 119, 6, 0.92));
+  color: #fef3c7;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }
 
 .result-rematch-btn {
   height: 46px;
+  font-size: 13px;
+}
+
+/* ============================================================
+   ソシャゲ風ガチャ画面（100dvh & セーフエリア対応）
+   ============================================================ */
+.gacha-root {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 30;
+  background: radial-gradient(circle at 50% 30%, rgba(14, 42, 78, 0.96), rgba(5, 10, 22, 0.98));
+  backdrop-filter: blur(8px);
+  display: flex;
+  justify-content: center;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  padding-left: calc(14px + env(safe-area-inset-left));
+  padding-right: calc(14px + env(safe-area-inset-right));
+}
+
+.gacha-shell {
+  width: 100%;
+  max-width: 420px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gacha-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gacha-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gacha-badge {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #fef08a;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.7);
+}
+
+.gacha-collection {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  font-size: 10px;
+  font-weight: 800;
+  color: #bae6fd;
+}
+
+.gacha-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gacha-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.gacha-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.gacha-banner {
+  width: 100%;
+  padding: 22px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: linear-gradient(160deg, rgba(15, 32, 62, 0.92), rgba(30, 18, 56, 0.92));
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), inset 0 0 24px rgba(56, 189, 248, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.gacha-core-visual svg {
+  animation: slowSpin 14s linear infinite;
+  filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.55));
+}
+
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gacha-banner-eyebrow {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: #7dd3fc;
+}
+
+.gacha-banner-title {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  background: linear-gradient(90deg, #fef08a, #f59e0b, #c084fc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gacha-banner-rates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.rate-chip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.rate-ssr {
+  background: rgba(245, 158, 11, 0.26);
+  border: 1px solid #fbbf24;
+  color: #fef08a;
+}
+
+.rate-sr {
+  background: rgba(168, 85, 247, 0.26);
+  border: 1px solid #c084fc;
+  color: #e9d5ff;
+}
+
+.rate-r {
+  background: rgba(14, 165, 233, 0.24);
+  border: 1px solid #38bdf8;
+  color: #bae6fd;
+}
+
+.rate-n {
+  background: rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+}
+
+.gacha-banner-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+/* 召喚演出 */
+.gacha-summon {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.summon-ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 4px dashed #38bdf8;
+}
+
+.summon-ring-outer {
+  width: 210px;
+  height: 210px;
+  animation: summonSpin 0.45s linear infinite;
+}
+
+.summon-ring-inner {
+  width: 132px;
+  height: 132px;
+  border-style: solid;
+  border-color: #fbbf24 transparent #38bdf8 transparent;
+  animation: summonSpin 0.28s linear infinite reverse;
+}
+
+.gacha-summon[data-rarity='SR'] .summon-ring-outer {
+  border-color: #c084fc;
+  box-shadow: 0 0 32px rgba(192, 132, 252, 0.8);
+}
+
+.gacha-summon[data-rarity='SSR'] .summon-ring-outer {
+  border-color: #fef08a;
+  box-shadow: 0 0 46px rgba(251, 191, 36, 0.95);
+}
+
+.summon-flash {
+  position: absolute;
+  inset: 30px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(56, 189, 248, 0.2) 65%, transparent 72%);
+  animation: summonPulse 0.65s ease-in forwards;
+}
+
+.gacha-summon[data-rarity='SSR'] .summon-flash {
+  background: radial-gradient(circle, #ffffff, rgba(251, 191, 36, 0.8) 55%, transparent 75%);
+}
+
+.summon-label {
+  position: relative;
+  z-index: 2;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: #ffffff;
+  text-shadow: 0 0 12px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes summonSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes summonPulse {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.4;
+  }
+  75% {
+    transform: scale(1.1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.0);
+    opacity: 0;
+  }
+}
+
+/* ガチャ結果グリッド */
+.gacha-results {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.gacha-results-note {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef08a;
+}
+
+.gacha-results-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.gacha-results-grid[data-count='1'] {
+  grid-template-columns: 1fr;
+  max-width: 260px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.gacha-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(12, 22, 42, 0.92);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  animation: cardPopIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+}
+
+.gacha-card.rarity-r {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: linear-gradient(160deg, rgba(14, 116, 144, 0.3), rgba(12, 22, 42, 0.95));
+}
+
+.gacha-card.rarity-sr {
+  border-color: rgba(192, 132, 252, 0.85);
+  background: linear-gradient(160deg, rgba(107, 33, 168, 0.42), rgba(15, 23, 42, 0.95));
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.34);
+}
+
+.gacha-card.rarity-ssr {
+  border-color: #fef08a;
+  background: linear-gradient(150deg, rgba(217, 119, 6, 0.52), rgba(126, 34, 206, 0.38), rgba(15, 23, 42, 0.96));
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.55);
+}
+
+@keyframes cardPopIn {
+  from {
+    transform: scale(0.75) translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.gacha-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gacha-cat-pill {
+  font-size: 8px;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.08em;
+}
+
+.gacha-tag-new {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.gacha-tag-dupe {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef08a;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.gacha-card-name {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.gacha-card-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.gacha-footer {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+}
+
+.gacha-pull-btn {
+  position: relative;
+  height: 56px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.85), rgba(12, 26, 48, 0.95));
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.gacha-pull-10 {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, #b45309, #ea580c, #d97706);
+  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.45);
+}
+
+.gacha-pull-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+  box-shadow: none;
+}
+
+.gacha-pull-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pull-tag {
+  position: absolute;
+  top: -8px;
+  right: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fef08a;
+  color: #451a03;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.pull-title {
   font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.pull-cost {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fef08a;
 }
 
 .hidden {

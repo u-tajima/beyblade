@@ -6,6 +6,7 @@ import type {
   BeyLoadout,
   BottomPart,
   MidPart,
+  PartRarity,
   TopPart,
 } from '../physics/types';
 
@@ -13,6 +14,93 @@ export const TOP_PARTS: readonly TopPart[] = rawTopParts as TopPart[];
 export const MID_PARTS: readonly MidPart[] = rawMidParts as MidPart[];
 export const BOTTOM_PARTS: readonly BottomPart[] =
   rawBottomParts as BottomPart[];
+
+export type PartCategory = 'top' | 'mid' | 'bottom';
+
+export interface CatalogPartMeta {
+  readonly id: string;
+  readonly category: PartCategory;
+  readonly rarity: PartRarity;
+  readonly title: string;
+  readonly sub: string;
+  readonly accent: string;
+  readonly modelPath: string;
+}
+
+export const PART_DISPLAY_META: Record<
+  string,
+  { title: string; sub: string; accent: string }
+> = {
+  // TOP (11種)
+  top_drake: { title: 'DRAKE', sub: '3枚アッパー', accent: '#38bdf8' },
+  top_titan: { title: 'TITAN', sub: '5枚スマッシュ', accent: '#f43f5e' },
+  top_aegis: { title: 'AEGIS', sub: '12枚円環防御', accent: '#10b981' },
+  top_valkyrie: { title: 'VALKYRIE', sub: '4枚二段連撃', accent: '#e11d48' },
+  top_phoenix: { title: 'PHOENIX', sub: '6枚高慣性翼', accent: '#f97316' },
+  top_cerberus: { title: 'CERBERUS', sub: '2枚超重打撃', accent: '#22c55e' },
+  top_leviathan: { title: 'LEVIATHAN', sub: '3枚渦流アッパー', accent: '#06b6d4' },
+  top_garuda: { title: 'GARUDA', sub: '8枚連装持久翼', accent: '#eab308' },
+  top_behemoth: { title: 'BEHEMOTH', sub: '4枚超重ハンマー', accent: '#ea580c' },
+  top_chronos: { title: 'CHRONOS-X', sub: '6枚時空ギア極', accent: '#fbbf24' },
+  top_bahamut: { title: 'BAHAMUT-Z', sub: '3枚竜神超強打', accent: '#c084fc' },
+  // MID (8種)
+  mid_low_spring: { title: '低 60', sub: '反撃カウンター', accent: '#38bdf8' },
+  mid_std_ring: { title: '中 70・持久', sub: '鉄壁ガード', accent: '#10b981' },
+  mid_ultra_low: { title: '超低 55', sub: 'ターボ加速', accent: '#f43f5e' },
+  mid_heavy_guard: { title: '重 75・重量', sub: '鉄壁ガード', accent: '#a855f7' },
+  mid_high_wing: { title: '超高 85', sub: '巨大刃展開', accent: '#f97316' },
+  mid_turbo_65: { title: '低 65・爆速', sub: 'ターボ加速', accent: '#06b6d4' },
+  mid_aegis_80: { title: '高 80・聖盾', sub: '鉄壁ガード', accent: '#eab308' },
+  mid_omega_72: { title: '極 72・オメガ', sub: '反撃カウンター', accent: '#fbbf24' },
+  // BOT (8種)
+  bottom_flat_mode: { title: 'WIDE FLAT', sub: '太軸・動き回る', accent: '#38bdf8' },
+  bottom_sharp_bearing: { title: 'METAL NEEDLE', sub: '細メタル・安定', accent: '#10b981' },
+  bottom_wide_anchor: { title: 'RUBBER DEF', sub: 'ラバー・滑りにくい', accent: '#f97316' },
+  bottom_rush_gear: { title: 'RUBBER FLAT', sub: '太ラバー・高密着', accent: '#e11d48' },
+  bottom_ball_eternal: { title: 'POM BALL', sub: '細球・究極持久', accent: '#f59e0b' },
+  bottom_spike_metal: { title: 'METAL SPIKE', sub: '極細メタル・超持久', accent: '#06b6d4' },
+  bottom_xtreme_rubber: { title: 'X-RUBBER', sub: '極太ラバー・超機動', accent: '#ef4444' },
+  bottom_bearing_gold: { title: 'GOLD BEARING', sub: '黄金軸・伝説持久', accent: '#fbbf24' },
+};
+
+export const ALL_CATALOG_PARTS: readonly CatalogPartMeta[] = [
+  ...TOP_PARTS.map((p): CatalogPartMeta => {
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    return {
+      id: p.id,
+      category: 'top',
+      rarity: p.rarity,
+      title: m.title,
+      sub: m.sub,
+      accent: m.accent,
+      modelPath: p.modelPath,
+    };
+  }),
+  ...MID_PARTS.map((p): CatalogPartMeta => {
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    return {
+      id: p.id,
+      category: 'mid',
+      rarity: p.rarity,
+      title: m.title,
+      sub: m.sub,
+      accent: m.accent,
+      modelPath: p.modelPath,
+    };
+  }),
+  ...BOTTOM_PARTS.map((p): CatalogPartMeta => {
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    return {
+      id: p.id,
+      category: 'bottom',
+      rarity: p.rarity,
+      title: m.title,
+      sub: m.sub,
+      accent: m.accent,
+      modelPath: p.modelPath,
+    };
+  }),
+];
 
 export interface LoadoutSelection {
   topId: string;
@@ -52,19 +140,29 @@ export const CPU_RIVAL_PRESETS: readonly LoadoutSelection[] = [
     bottomId: 'bottom_rush_gear',
   },
   {
-    topId: 'top_cerberus',
-    midId: 'mid_low_spring',
+    topId: 'top_leviathan',
+    midId: 'mid_turbo_65',
+    bottomId: 'bottom_xtreme_rubber',
+  },
+  {
+    topId: 'top_behemoth',
+    midId: 'mid_aegis_80',
     bottomId: 'bottom_wide_anchor',
   },
   {
-    topId: 'top_phoenix',
+    topId: 'top_garuda',
     midId: 'mid_heavy_guard',
-    bottomId: 'bottom_ball_eternal',
+    bottomId: 'bottom_spike_metal',
   },
   {
-    topId: 'top_aegis',
+    topId: 'top_chronos',
+    midId: 'mid_omega_72',
+    bottomId: 'bottom_bearing_gold',
+  },
+  {
+    topId: 'top_bahamut',
     midId: 'mid_high_wing',
-    bottomId: 'bottom_wide_anchor',
+    bottomId: 'bottom_xtreme_rubber',
   },
 ];
 
@@ -86,10 +184,16 @@ export function getDefaultSelection(id: BeyId): LoadoutSelection {
   return getCpuRivalSelection(0);
 }
 
-export function getAllPartModelPaths(): string[] {
-  return [
-    ...TOP_PARTS.map((p) => p.modelPath),
-    ...MID_PARTS.map((p) => p.modelPath),
-    ...BOTTOM_PARTS.map((p) => p.modelPath),
-  ];
+export function getInitialPreloadModelPaths(): string[] {
+  const starterIds = new Set<string>([
+    'top_drake',
+    'top_titan',
+    'mid_low_spring',
+    'mid_std_ring',
+    'bottom_flat_mode',
+    'bottom_sharp_bearing',
+  ]);
+  return ALL_CATALOG_PARTS.filter((p) => starterIds.has(p.id)).map(
+    (p) => p.modelPath,
+  );
 }

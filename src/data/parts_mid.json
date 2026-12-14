@@ -3,6 +3,7 @@
     "id": "mid_low_spring",
     "name": "60 Low Counter",
     "modelPath": "models/mid_low_spring.glb",
+    "rarity": "N",
     "heightOffset": 0.80,
     "heightLabel": "低 60",
     "massBonus": 0.04,
@@ -14,6 +15,7 @@
     "id": "mid_std_ring",
     "name": "70 Mid Guard",
     "modelPath": "models/mid_std_ring.glb",
+    "rarity": "N",
     "heightOffset": 1.00,
     "heightLabel": "中 70",
     "massBonus": 0.06,
@@ -22,20 +24,10 @@
     "gimmickId": "iron_guard"
   },
   {
-    "id": "mid_high_wing",
-    "name": "85 High Wing",
-    "modelPath": "models/mid_high_wing.glb",
-    "heightOffset": 1.28,
-    "heightLabel": "超高 85",
-    "massBonus": 0.10,
-    "inertiaBonus": 0.04,
-    "burstResistance": 108,
-    "gimmickId": "wing_slash"
-  },
-  {
     "id": "mid_ultra_low",
     "name": "55 Ultra Low",
     "modelPath": "models/mid_ultra_low.glb",
+    "rarity": "R",
     "heightOffset": 0.70,
     "heightLabel": "超低 55",
     "massBonus": -0.06,
@@ -47,11 +39,60 @@
     "id": "mid_heavy_guard",
     "name": "75 Heavy Tank",
     "modelPath": "models/mid_heavy_guard.glb",
+    "rarity": "R",
     "heightOffset": 0.95,
     "heightLabel": "重 75",
     "massBonus": 0.26,
     "inertiaBonus": 0.08,
     "burstResistance": 122,
     "gimmickId": "iron_guard"
+  },
+  {
+    "id": "mid_high_wing",
+    "name": "85 High Wing",
+    "modelPath": "models/mid_high_wing.glb",
+    "rarity": "R",
+    "heightOffset": 1.28,
+    "heightLabel": "超高 85",
+    "massBonus": 0.10,
+    "inertiaBonus": 0.04,
+    "burstResistance": 108,
+    "gimmickId": "wing_slash"
+  },
+  {
+    "id": "mid_turbo_65",
+    "name": "65 Turbo Jet",
+    "modelPath": "models/mid_turbo_65.glb",
+    "rarity": "SR",
+    "heightOffset": 0.86,
+    "heightLabel": "低 65",
+    "massBonus": 0.02,
+    "inertiaBonus": 0.12,
+    "burstResistance": 106,
+    "gimmickId": "overdrive"
+  },
+  {
+    "id": "mid_aegis_80",
+    "name": "80 Aegis Shield",
+    "modelPath": "models/mid_aegis_80.glb",
+    "rarity": "SR",
+    "heightOffset": 1.12,
+    "heightLabel": "高 80",
+    "massBonus": 0.22,
+    "inertiaBonus": 0.10,
+    "burstResistance": 132,
+    "gimmickId": "iron_guard"
+  },
+  {
+    "id": "mid_omega_72",
+    "name": "72 Omega Core",
+    "modelPath": "models/mid_omega_72.glb",
+    "rarity": "SSR",
+    "heightOffset": 0.92,
+    "heightLabel": "極 72",
+    "massBonus": 0.18,
+    "inertiaBonus": 0.16,
+    "burstResistance": 136,
+    "gimmickId": "counter_burst"
   }
 ]

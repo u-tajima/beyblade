@@ -25,6 +25,7 @@ export interface HudCallbacks {
   onGimmickTrigger: (slot: GimmickSlot) => void;
   onReset: () => void;
   onOpenCustomize: () => void;
+  onOpenGacha: () => void;
 }
 
 const IMPACT_LABELS: Record<MicroContactKind, string> = {
@@ -77,6 +78,7 @@ export class Hud {
   private readonly resultOverlay: HTMLDivElement;
   private readonly resultFinishText: HTMLDivElement;
   private readonly resultWinnerText: HTMLDivElement;
+  private readonly resultRewardEl: HTMLDivElement;
 
   private lastPhase: MacroWorldState['phase'] | null = null;
   private lastCueText = '';
@@ -185,8 +187,16 @@ export class Hud {
         <div class="result-stage">
           <div class="result-ribbon" data-role="result-finish">バーストフィニッシュ</div>
           <div class="result-winner" data-role="result-winner">WINNER</div>
+          <div class="result-reward" data-role="result-reward">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" fill="#fbbf24" stroke="#fef08a" stroke-width="1.5" />
+              <polygon points="10,4.5 13.5,10 10,15.5 6.5,10" fill="#78350f" />
+            </svg>
+            <span data-role="result-reward-text">+180 COIN</span>
+          </div>
           <div class="result-actions">
             <button type="button" class="cyber-btn-secondary" data-role="result-custom-btn">CUSTOM</button>
+            <button type="button" class="cyber-btn-gacha" data-role="result-gacha-btn">GACHA</button>
             <button type="button" class="confirm-btn result-rematch-btn" data-role="rematch-btn">REMATCH</button>
           </div>
         </div>
@@ -286,6 +296,7 @@ export class Hud {
     this.resultOverlay = this.mustQuery<HTMLDivElement>('[data-role="result-overlay"]');
     this.resultFinishText = this.mustQuery<HTMLDivElement>('[data-role="result-finish"]');
     this.resultWinnerText = this.mustQuery<HTMLDivElement>('[data-role="result-winner"]');
+    this.resultRewardEl = this.mustQuery<HTMLDivElement>('[data-role="result-reward-text"]');
 
     // スタジアム長押し＆下ドラッグ入力のポインターイベント
     this.shootPad.addEventListener('pointerdown', (e) => {
@@ -336,6 +347,15 @@ export class Hud {
       'click',
       () => callbacks.onOpenCustomize(),
     );
+
+    this.mustQuery<HTMLButtonElement>('[data-role="result-gacha-btn"]').addEventListener(
+      'click',
+      () => callbacks.onOpenGacha(),
+    );
+  }
+
+  public setBattleRewardCoins(rewardCoins: number, totalCoins: number): void {
+    this.resultRewardEl.textContent = `+${rewardCoins} COIN（所持 ${totalCoins.toLocaleString()}）`;
   }
 
   public setVisible(visible: boolean): void {

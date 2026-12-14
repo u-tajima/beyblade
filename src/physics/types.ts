@@ -28,11 +28,13 @@ export type GimmickSlot = 'mid' | 'bottom';
 
 export type TipWidth = 'thin' | 'medium' | 'wide';
 export type TipMaterial = 'rubber' | 'pom' | 'metal';
+export type PartRarity = 'N' | 'R' | 'SR' | 'SSR';
 
 export interface TopPart {
   id: string;
   name: string;
   modelPath: string;
+  rarity: PartRarity;
   mass: number;
   inertia: number;
   /** 360度をN分割（例: 72分割=5度刻み）した外周形状プロファイル */
@@ -43,6 +45,7 @@ export interface MidPart {
   id: string;
   name: string;
   modelPath: string;
+  rarity: PartRarity;
   /** 重心および上段の高さ（超低: 0.70 / 低: 0.80 / 重: 0.95 / 標準: 1.00 / 超高: 1.28） */
   heightOffset: number;
   /** 高さラベル（UI表示用） */
@@ -60,6 +63,7 @@ export interface BottomPart {
   id: string;
   name: string;
   modelPath: string;
+  rarity: PartRarity;
   /** 軸先の太さ区分（細め＝中央安定 / 標準＝バランス / 太め＝動き回る） */
   tipWidth: TipWidth;
   /** 軸先の素材（ラバー＝滑りにくい / POM＝滑らか / メタル＝超低摩擦） */

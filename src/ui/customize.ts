@@ -1,10 +1,12 @@
 import {
   BOTTOM_PARTS,
   MID_PARTS,
+  PART_DISPLAY_META,
   TOP_PARTS,
   resolveLoadout,
   type LoadoutSelection,
 } from '../data/partsCatalog';
+import type { PlayerProgressStore } from '../data/playerProgress';
 import { GIMMICK_META } from '../physics/gimmickSystem';
 import type { HighlightLayer } from '../render/beyRenderer';
 
@@ -14,29 +16,8 @@ export interface CustomizeCallbacks {
     activeLayer: HighlightLayer,
   ) => void;
   onConfirmAssemble: (selection: LoadoutSelection) => void;
+  onOpenGacha: () => void;
 }
-
-const PART_SHORT_TAG: Record<
-  string,
-  { title: string; sub: string; accent: string }
-> = {
-  top_drake: { title: 'DRAKE', sub: '3枚アッパー', accent: '#38bdf8' },
-  top_titan: { title: 'TITAN', sub: '5枚スマッシュ', accent: '#f43f5e' },
-  top_aegis: { title: 'AEGIS', sub: '12枚円環防御', accent: '#10b981' },
-  top_valkyrie: { title: 'VALKYRIE', sub: '4枚二段連撃', accent: '#e11d48' },
-  top_phoenix: { title: 'PHOENIX', sub: '6枚高慣性翼', accent: '#f97316' },
-  top_cerberus: { title: 'CERBERUS', sub: '2枚超重打撃', accent: '#22c55e' },
-  mid_ultra_low: { title: '超低 55', sub: 'ターボ加速', accent: '#f43f5e' },
-  mid_low_spring: { title: '低 60', sub: '反撃カウンター', accent: '#38bdf8' },
-  mid_std_ring: { title: '中 70・持久', sub: '鉄壁ガード', accent: '#10b981' },
-  mid_heavy_guard: { title: '重 75・重量', sub: '鉄壁ガード', accent: '#a855f7' },
-  mid_high_wing: { title: '超高 85', sub: '巨大刃展開', accent: '#f97316' },
-  bottom_flat_mode: { title: 'WIDE FLAT', sub: '太軸・動き回る', accent: '#38bdf8' },
-  bottom_rush_gear: { title: 'RUBBER FLAT', sub: '太ラバー・高密着', accent: '#e11d48' },
-  bottom_wide_anchor: { title: 'RUBBER DEF', sub: 'ラバー・滑りにくい', accent: '#f97316' },
-  bottom_sharp_bearing: { title: 'METAL NEEDLE', sub: '細メタル・安定', accent: '#10b981' },
-  bottom_ball_eternal: { title: 'POM BALL', sub: '細球・究極持久', accent: '#f59e0b' },
-};
 
 const TIP_WIDTH_JA = {
   wide: '太軸',
@@ -64,22 +45,22 @@ function computeStatsPercent(selection: LoadoutSelection): {
   const totalInertia = top.inertia + mid.inertiaBonus;
 
   const atk = Math.round(
-    Math.min(100, Math.max(28, 34 + jagged * 220 + bottom.friction * 46)),
+    Math.min(100, Math.max(28, 34 + jagged * 210 + bottom.friction * 44)),
   );
   const def = Math.round(
     Math.min(
       100,
-      Math.max(28, 22 + totalMass * 22 + bottom.grip * 28 + bottom.recovery * 18),
+      Math.max(28, 20 + totalMass * 21 + bottom.grip * 28 + bottom.recovery * 18),
     ),
   );
   const sta = Math.round(
     Math.min(
       100,
-      Math.max(28, 22 + totalInertia * 36 + (1.36 - bottom.staminaDrain) * 70),
+      Math.max(28, 20 + totalInertia * 34 + (1.36 - bottom.staminaDrain) * 68),
     ),
   );
   const bst = Math.round(
-    Math.min(100, Math.max(30, ((mid.burstResistance - 75) / 50) * 100)),
+    Math.min(100, Math.max(30, ((mid.burstResistance - 78) / 60) * 100)),
   );
 
   return { atk, def, sta, bst };
@@ -90,19 +71,27 @@ export class CustomizeOverlay {
   private readonly assembleBanner: HTMLDivElement;
   private readonly statBars: Record<'atk' | 'def' | 'sta' | 'bst', HTMLDivElement>;
   private readonly gimmickLine: HTMLDivElement;
+  private readonly coinEl: HTMLSpanElement;
+  private readonly collectionEl: HTMLSpanElement;
+  private readonly gachaBtn: HTMLButtonElement;
+  private readonly lockToast: HTMLDivElement;
   private readonly tabButtons: Map<HighlightLayer, HTMLButtonElement> = new Map();
   private readonly cardsHost: HTMLDivElement;
 
   private activeLayer: HighlightLayer = 'top';
   private selection: LoadoutSelection;
+  private readonly store: PlayerProgressStore;
   private readonly callbacks: CustomizeCallbacks;
+  private toastTimerId: number | null = null;
 
   constructor(
     container: HTMLElement,
     initialSelection: LoadoutSelection,
+    store: PlayerProgressStore,
     callbacks: CustomizeCallbacks,
   ) {
     this.selection = { ...initialSelection };
+    this.store = store;
     this.callbacks = callbacks;
 
     this.root = document.createElement('div');
@@ -112,10 +101,29 @@ export class CustomizeOverlay {
       <div class="cyber-corners" aria-hidden="true"></div>
 
       <section class="custom-top">
-        <div class="custom-header">
-          <span class="custom-badge">CUSTOMIZE</span>
-          <span class="custom-gimmicks" data-role="gimmick-line"></span>
+        <div class="custom-topbar">
+          <div class="custom-header-left">
+            <span class="custom-badge">CUSTOMIZE</span>
+            <span class="custom-collection" data-role="custom-collection">6/27</span>
+          </div>
+          <div class="custom-header-right">
+            <div class="coin-pill coin-pill-sm">
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" fill="#fbbf24" stroke="#fef08a" stroke-width="1.5" />
+                <polygon points="10,4.5 13.5,10 10,15.5 6.5,10" fill="#78350f" />
+              </svg>
+              <span data-role="custom-coins">1500</span>
+            </div>
+            <button type="button" class="open-gacha-btn" data-role="open-gacha-btn">
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polygon points="10,2 17,6 17,14 10,18 3,14 3,6" />
+                <circle cx="10" cy="10" r="2.6" fill="currentColor" />
+              </svg>
+              <span>GACHA</span>
+            </button>
+          </div>
         </div>
+        <div class="custom-gimmicks" data-role="gimmick-line"></div>
         <div class="stat-grid">
           <div class="stat-row">
             <span class="stat-name">アタック</span>
@@ -136,6 +144,8 @@ export class CustomizeOverlay {
         </div>
       </section>
 
+      <div class="lock-toast hidden" data-role="lock-toast">ガチャでパーツを解放しよう</div>
+
       <section class="custom-bottom">
         <div class="layer-tabs" data-role="layer-tabs">
           <button type="button" class="layer-tab active" data-layer="top">TOP</button>
@@ -145,7 +155,7 @@ export class CustomizeOverlay {
         <div class="part-cards" data-role="part-cards"></div>
         <div class="custom-actions">
           <button type="button" class="confirm-btn" data-role="confirm-btn">
-            <span>決定</span>
+            <span>バトルへ決定</span>
           </button>
         </div>
       </section>
@@ -167,6 +177,10 @@ export class CustomizeOverlay {
       bst: this.mustQuery<HTMLDivElement>('[data-stat="bst"]'),
     };
     this.gimmickLine = this.mustQuery<HTMLDivElement>('[data-role="gimmick-line"]');
+    this.coinEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-coins"]');
+    this.collectionEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-collection"]');
+    this.gachaBtn = this.mustQuery<HTMLButtonElement>('[data-role="open-gacha-btn"]');
+    this.lockToast = this.mustQuery<HTMLDivElement>('[data-role="lock-toast"]');
     this.cardsHost = this.mustQuery<HTMLDivElement>('[data-role="part-cards"]');
 
     for (const layer of ['top', 'mid', 'bottom'] as const) {
@@ -179,6 +193,10 @@ export class CustomizeOverlay {
       });
     }
 
+    this.gachaBtn.addEventListener('click', () => {
+      this.callbacks.onOpenGacha();
+    });
+
     this.mustQuery<HTMLButtonElement>('[data-role="confirm-btn"]').addEventListener(
       'click',
       () => {
@@ -186,8 +204,7 @@ export class CustomizeOverlay {
       },
     );
 
-    this.renderStats();
-    this.renderTabsAndCards();
+    this.refresh();
   }
 
   public getSelection(): LoadoutSelection {
@@ -198,12 +215,52 @@ export class CustomizeOverlay {
     return this.activeLayer;
   }
 
+  public equipPart(layer: HighlightLayer, partId: string): void {
+    if (!this.store.isOwned(partId)) return;
+    this.activeLayer = layer;
+    if (layer === 'top') {
+      this.selection = { ...this.selection, topId: partId };
+    } else if (layer === 'mid') {
+      this.selection = { ...this.selection, midId: partId };
+    } else {
+      this.selection = { ...this.selection, bottomId: partId };
+    }
+    this.refresh();
+    this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+  }
+
+  public refresh(): void {
+    const snap = this.store.getSnapshot();
+    this.coinEl.textContent = snap.coins.toLocaleString();
+    this.collectionEl.textContent = `${snap.ownedCount}/${snap.totalParts}`;
+    this.renderStats();
+    this.renderTabsAndCards();
+  }
+
   public setVisible(visible: boolean): void {
     this.root.classList.toggle('hidden', !visible);
+    if (visible) {
+      this.refresh();
+    }
   }
 
   public setAssembleBannerVisible(visible: boolean): void {
     this.assembleBanner.classList.toggle('hidden', !visible);
+  }
+
+  private showLockToast(partTitle: string): void {
+    this.lockToast.textContent = `「${partTitle}」は未所持 — GACHA で解放！`;
+    this.lockToast.classList.remove('hidden');
+    this.gachaBtn.classList.remove('pulse-hint');
+    void this.gachaBtn.offsetWidth;
+    this.gachaBtn.classList.add('pulse-hint');
+    if (this.toastTimerId !== null) {
+      window.clearTimeout(this.toastTimerId);
+    }
+    this.toastTimerId = window.setTimeout(() => {
+      this.toastTimerId = null;
+      this.lockToast.classList.add('hidden');
+    }, 1800);
   }
 
   private renderTabsAndCards(): void {
@@ -224,24 +281,44 @@ export class CustomizeOverlay {
           ? this.selection.midId
           : this.selection.bottomId;
 
+    // 所持パーツを先に並べて見つけやすくする
+    const sorted = [...list].sort((a, b) => {
+      const ao = this.store.isOwned(a.id) ? 0 : 1;
+      const bo = this.store.isOwned(b.id) ? 0 : 1;
+      return ao - bo;
+    });
+
     this.cardsHost.innerHTML = '';
-    for (const part of list) {
+    for (const part of sorted) {
+      const owned = this.store.isOwned(part.id);
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = `part-card${part.id === selectedId ? ' selected' : ''}`;
+      const rarityCls = `rarity-${part.rarity.toLowerCase()}`;
+      card.className = `part-card ${rarityCls}${part.id === selectedId ? ' selected' : ''}${owned ? '' : ' locked'}`;
       card.dataset.partId = part.id;
-      const meta = PART_SHORT_TAG[part.id] ?? {
+      const meta = PART_DISPLAY_META[part.id] ?? {
         title: part.name,
         sub: '',
         accent: '#38bdf8',
       };
       card.style.setProperty('--part-accent', meta.accent);
+      const lockIcon = owned
+        ? ''
+        : `<span class="part-lock-icon" aria-hidden="true"><svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg></span>`;
       card.innerHTML = `
         <span class="part-card-bar" aria-hidden="true"></span>
+        <span class="part-card-head">
+          <span class="rarity-pill ${rarityCls}">${part.rarity}</span>
+          ${lockIcon}
+        </span>
         <span class="part-card-title">${meta.title}</span>
-        <span class="part-card-sub">${meta.sub}</span>
+        <span class="part-card-sub">${owned ? meta.sub : 'ガチャで解放'}</span>
       `;
       card.addEventListener('click', () => {
+        if (!owned) {
+          this.showLockToast(meta.title);
+          return;
+        }
         if (this.activeLayer === 'top') {
           this.selection = { ...this.selection, topId: part.id };
         } else if (this.activeLayer === 'mid') {

@@ -1,5 +1,6 @@
 import './style.css';
 import { getDefaultSelection, type LoadoutSelection } from './data/partsCatalog';
+import { PlayerProgressStore } from './data/playerProgress';
 import { MacroEngine, MAX_FRAME_DT } from './physics/macroEngine';
 import { getStadiumHeight } from './physics/stadium';
 import type { Vec3 } from './physics/types';
@@ -13,6 +14,7 @@ import { CameraDirector } from './render/cameraDirector';
 import { SceneManager } from './render/sceneManager';
 import { VfxManager } from './render/vfxManager';
 import { CustomizeOverlay } from './ui/customize';
+import { GachaOverlay } from './ui/gacha';
 import { Hud, type ShootCutInRank, type ShootHudState } from './ui/hud';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -32,6 +34,7 @@ const SHOOT_BEAT_WINDOW_SEC = 0.85; // 5拍目 SHOOOOT!!! のドラッグ受付�
 const AUTO_LAUNCH_DRAG_PX = 140;
 const LAUNCHER_EXIT_DURATION_SEC = 0.42;
 
+const progressStore = new PlayerProgressStore();
 const engine = new MacroEngine();
 const sceneManager = new SceneManager(app);
 const cameraDirector = new CameraDirector(sceneManager.camera);
@@ -44,6 +47,7 @@ let highlightLayer: HighlightLayer = 'top';
 let assembleTimer = 0;
 let assembleSnapped = false;
 let burstExplodedFlags: [boolean, boolean] = [false, false];
+let rewardedCurrentMatch = false;
 
 // 長押し 3-2-1-GO-SHOOOOT & ドラッグシュート状態
 let activePointerId: number | null = null;
@@ -200,6 +204,7 @@ function executeShootFromDrop(inShootBeat: boolean, isTimeout = false): void {
     cameraDirector.triggerImpactShake(0.32);
   }
   burstExplodedFlags = [false, false];
+  rewardedCurrentMatch = false;
 
   engine.launch(params.tiltDeg, currentSelection, {
     spawnPos,
@@ -212,7 +217,33 @@ function executeShootFromDrop(inShootBeat: boolean, isTimeout = false): void {
   resetShootSequence();
 }
 
-const customizeOverlay = new CustomizeOverlay(app, currentSelection, {
+const openCustomizeMode = (): void => {
+  resetShootSequence();
+  vfxManager.clearTrails();
+  burstExplodedFlags = [false, false];
+  rewardedCurrentMatch = false;
+  engine.resetToReady(14, currentSelection);
+  appMode = 'customize';
+  hud.setVisible(false);
+  customizeOverlay.setAssembleBannerVisible(false);
+  customizeOverlay.setVisible(true);
+  cameraDirector.snapToCustomize();
+};
+
+const gachaOverlay = new GachaOverlay(app, progressStore, {
+  onClose: () => {
+    customizeOverlay.refresh();
+  },
+  onPullCompleted: () => {
+    customizeOverlay.refresh();
+  },
+  onEquipPulledPart: (category, partId) => {
+    openCustomizeMode();
+    customizeOverlay.equipPart(category, partId);
+  },
+});
+
+const customizeOverlay = new CustomizeOverlay(app, currentSelection, progressStore, {
   onSelectionChange: (selection, activeLayer) => {
     currentSelection = selection;
     highlightLayer = activeLayer;
@@ -221,13 +252,18 @@ const customizeOverlay = new CustomizeOverlay(app, currentSelection, {
   onConfirmAssemble: (selection) => {
     currentSelection = selection;
     resetShootSequence();
+    rewardedCurrentMatch = false;
     engine.resetToReady(14, currentSelection);
     appMode = 'assembling';
     assembleTimer = 0;
     assembleSnapped = false;
     customizeOverlay.setVisible(false);
     customizeOverlay.setAssembleBannerVisible(false);
+    gachaOverlay.setVisible(false);
     hud.setVisible(false);
+  },
+  onOpenGacha: () => {
+    gachaOverlay.setVisible(true);
   },
 });
 
@@ -310,19 +346,16 @@ const hud = new Hud(app, {
     resetShootSequence();
     vfxManager.clearTrails();
     burstExplodedFlags = [false, false];
+    rewardedCurrentMatch = false;
     engine.resetToReady(14, currentSelection);
     cameraDirector.snapToOverview();
   },
   onOpenCustomize: () => {
-    resetShootSequence();
-    vfxManager.clearTrails();
-    burstExplodedFlags = [false, false];
-    engine.resetToReady(14, currentSelection);
-    appMode = 'customize';
-    hud.setVisible(false);
-    customizeOverlay.setAssembleBannerVisible(false);
-    customizeOverlay.setVisible(true);
-    cameraDirector.snapToCustomize();
+    openCustomizeMode();
+  },
+  onOpenGacha: () => {
+    openCustomizeMode();
+    gachaOverlay.setVisible(true);
   },
 });
 
@@ -575,6 +608,16 @@ const animate = (now: number): void => {
     shootVisual,
   );
   if (appMode === 'battle') {
+    if (world.phase === 'finished' && !rewardedCurrentMatch) {
+      rewardedCurrentMatch = true;
+      const earned = progressStore.awardBattleReward(
+        world.result.winner,
+        world.result.finishType,
+      );
+      hud.setBattleRewardCoins(earned, progressStore.getSnapshot().coins);
+      customizeOverlay.refresh();
+      gachaOverlay.syncStatus();
+    }
     hud.sync(world, rawDt, shootHud);
   }
   sceneManager.render();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getAllPartModelPaths } from '../data/partsCatalog';
+import { getInitialPreloadModelPaths } from '../data/partsCatalog';
 import { getStadiumHeight } from '../physics/stadium';
 import type { BeyId, BeyState, MatchPhase, Vec3 } from '../physics/types';
 import { graphicsConfig } from './graphicsConfig';
@@ -37,9 +37,11 @@ const TOP_SEAT_OVERLAP = 0.015;
  */
 function getMidStackHeight(heightOffset: number): number {
   if (heightOffset <= 0.73) return 0.11;
-  if (heightOffset <= 0.85) return 0.15;
+  if (heightOffset <= 0.83) return 0.15;
+  if (heightOffset <= 0.89) return 0.17;
   if (heightOffset <= 0.97) return 0.21;
-  if (heightOffset <= 1.10) return 0.23;
+  if (heightOffset <= 1.06) return 0.23;
+  if (heightOffset <= 1.18) return 0.26;
   return 0.34;
 }
 
@@ -679,7 +681,8 @@ export class BeyRenderer {
   }
 
   private preloadAllParts(): void {
-    for (const relPath of getAllPartModelPaths()) {
+    // 初期起動の軽量化：スターター6種を先行ロードし、他21種は装備・対戦時にオンデマンドキャッシュ
+    for (const relPath of getInitialPreloadModelPaths()) {
       this.ensureLoaded(relPath);
     }
   }

@@ -1148,16 +1148,344 @@ def build_bottom_ball_eternal(mat_metal, mat_accent):
 
 
 # ==============================================================================
-# メイン一括生成＆極座標プロファイル JSON 同期
+# ソシャゲ拡張：SR / SSR 新規11パーツ（TOP 5種・MID 3種・BOT 3種）
+# ==============================================================================
+
+def build_top_leviathan(mat_metal, mat_accent):
+    """7. LEVIATHAN【SR】: 3枚渦流スパイラルアッパー刃（サファイア×アクア×クローム銀）"""
+    b = PartBuilder("top_leviathan")
+    build_top_base_chassis(b, z_mid=0.15, primary_col=COL_DEEP_BLUE, accent_col=COL_CYAN)
+
+    for k in range(3):
+        base_a = (2.0 * math.pi * k) / 3.0
+        secs = []
+        steps = 14
+        for s in range(steps + 1):
+            t = s / steps
+            ang = t * math.radians(108.0)
+            r_out = 0.50 + 0.275 * (math.sin(t * math.pi * 0.85) ** 0.7)
+            slope = 0.055 * (1.0 - t * 0.5)
+            secs.append({
+                "ang": ang, "r_in": 0.42, "r_out": r_out,
+                "z_bot": 0.03, "z_top": 0.24 + 0.055 * math.sin(t * math.pi),
+                "slope_z": slope, "chamfer": 0.026,
+            })
+        b.add_lofted_blade(secs, color=COL_CHROME, mat_kind="metal", angle_offset=base_a)
+
+        # スパイラル水流アクアアーマー
+        a_secs = []
+        for s in range(9):
+            t = s / 8.0
+            ang = math.radians(8.0) + t * math.radians(82.0)
+            a_secs.append({
+                "ang": ang, "r_in": 0.24, "r_out": 0.46 + 0.22 * math.sin(t * math.pi * 0.9),
+                "z_bot": 0.20, "z_top": 0.295, "slope_z": 0.02, "chamfer": 0.016,
+            })
+        b.add_lofted_blade(a_secs, color=COL_CYAN, mat_kind="accent", angle_offset=base_a)
+
+        # 深海サファイアの背びれリブ
+        fa = base_a + math.radians(52.0)
+        b.add_box((0.28, 0.044, 0.052),
+                  loc=(math.cos(fa) * 0.46, math.sin(fa) * 0.46, 0.29),
+                  rot=(0.12, -0.08, fa + 0.45), color=COL_DEEP_BLUE, mat_kind="metal", bevel=0.008)
+
+    b.add_rivet_ring(6, 0.37, 0.278, pin_r=0.024, pin_h=0.034, angle_offset=math.radians(30.0), color=COL_CHROME)
+    b.add_launcher_hooks(radius=0.295, z=0.265, accent_col=COL_CYAN)
+    b.add_gear_chip_base(0.30, bezel_col=COL_CHROME, core_bg_col=COL_DEEP_BLUE,
+                         emblem_col=COL_CYAN, ring_accent_col=COL_WHITE_GLOW)
+    for k in range(3):
+        a = (2.0 * math.pi * k) / 3.0
+        b.add_box((0.12, 0.03, 0.024), loc=(math.cos(a) * 0.09, math.sin(a) * 0.09, 0.31),
+                  rot=(0, 0, a + 0.65), color=COL_CYAN, mat_kind="accent", bevel=0.005)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "top_leviathan.glb"), mat_metal, mat_accent)
+
+
+def build_top_garuda(mat_metal, mat_accent):
+    """8. GARUDA【SR】: 8枚連装エアロフェザー翼（黄金×白銀×エメラルド高慣性）"""
+    b = PartBuilder("top_garuda")
+    build_top_base_chassis(b, z_mid=0.155, primary_col=COL_SILVER, accent_col=COL_EMERALD)
+    b.add_beveled_ring(0.50, 0.675, 0.032, 0.225, 0.03, 48, color=COL_GOLD, mat_kind="metal")
+
+    for k in range(8):
+        base_a = (2.0 * math.pi * k) / 8.0
+        secs = []
+        for s in range(7):
+            t = s / 6.0
+            ang = t * math.radians(38.0)
+            peak = math.sin(t * math.pi)
+            secs.append({
+                "ang": ang, "r_in": 0.44, "r_out": 0.64 + 0.095 * (peak ** 0.8),
+                "z_bot": 0.07, "z_top": 0.26 + 0.03 * peak,
+                "slope_z": 0.015, "chamfer": 0.02,
+            })
+        b.add_lofted_blade(secs, color=COL_CHROME if k % 2 == 0 else COL_GOLD, mat_kind="metal", angle_offset=base_a)
+        fa = base_a + math.radians(19.0)
+        b.add_box((0.23, 0.038, 0.04),
+                  loc=(math.cos(fa) * 0.48, math.sin(fa) * 0.48, 0.278),
+                  rot=(0, -0.05, fa + 0.35), color=COL_EMERALD if k % 2 == 0 else COL_WHITE_GLOW,
+                  mat_kind="accent", bevel=0.007)
+
+    b.add_rivet_ring(8, 0.37, 0.28, pin_r=0.02, pin_h=0.032, color=COL_GOLD)
+    b.add_launcher_hooks(radius=0.295, z=0.268, accent_col=COL_EMERALD)
+    b.add_gear_chip_base(0.302, bezel_col=COL_GOLD, core_bg_col=COL_TEAL,
+                         emblem_col=COL_WHITE_GLOW, ring_accent_col=COL_GOLD)
+    for k in range(4):
+        a = (2.0 * math.pi * k) / 4.0 + math.radians(45.0)
+        b.add_box((0.13, 0.026, 0.022), loc=(math.cos(a) * 0.08, math.sin(a) * 0.08, 0.312),
+                  rot=(0, 0, a), color=COL_GOLD, mat_kind="metal", bevel=0.004)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "top_garuda.glb"), mat_metal, mat_accent)
+
+
+def build_top_behemoth(mat_metal, mat_accent):
+    """9. BEHEMOTH【SR】: 4枚超極厚重装甲ハンマー刃（ダークブロンズ×マグマレッド×黒鋼）"""
+    b = PartBuilder("top_behemoth")
+    build_top_base_chassis(b, z_mid=0.165, primary_col=COL_OBSIDIAN, accent_col=COL_DARK_RED)
+    b.add_beveled_ring(0.40, 0.58, 0.035, 0.255, 0.026, 36, color=COL_GUNMETAL, mat_kind="metal")
+
+    for k in range(4):
+        base_a = (2.0 * math.pi * k) / 4.0
+        secs = []
+        for s in range(9):
+            t = s / 8.0
+            ang = t * math.radians(74.0)
+            peak = math.sin(t * math.pi)
+            secs.append({
+                "ang": ang, "r_in": 0.42, "r_out": 0.58 + 0.175 * (peak ** 0.65),
+                "z_bot": 0.025, "z_top": 0.265 + 0.055 * peak,
+                "slope_z": -0.045 * peak, "chamfer": 0.028,
+            })
+        b.add_lofted_blade(secs, color=COL_BRONZE, mat_kind="metal", angle_offset=base_a)
+        ma = base_a + math.radians(37.0)
+        b.add_box((0.26, 0.095, 0.068),
+                  loc=(math.cos(ma) * 0.50, math.sin(ma) * 0.50, 0.285),
+                  rot=(0, 0.08, ma), color=COL_FLARE_ORANGE, mat_kind="accent", bevel=0.012)
+
+    b.add_rivet_ring(4, 0.37, 0.29, pin_r=0.03, pin_h=0.04, angle_offset=math.radians(37.0), color=COL_GOLD)
+    b.add_launcher_hooks(radius=0.295, z=0.275, accent_col=COL_FLARE_ORANGE)
+    b.add_gear_chip_base(0.312, bezel_col=COL_BRONZE, core_bg_col=COL_OBSIDIAN,
+                         emblem_col=COL_FLARE_ORANGE, ring_accent_col=COL_CRIMSON)
+    for side in (-1, 1):
+        b.add_box((0.12, 0.04, 0.026), loc=(side * 0.065, 0.0, 0.322),
+                  rot=(0, 0, side * 0.4), color=COL_GOLD, mat_kind="metal", bevel=0.005)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "top_behemoth.glb"), mat_metal, mat_accent)
+
+
+def build_top_chronos(mat_metal, mat_accent):
+    """10. CHRONOS-X【SSR】: 6枚非対称クロノスギア＋2重ゴールドフライホイール（ロイヤルゴールド×漆黒×ネオンシアン）"""
+    b = PartBuilder("top_chronos")
+    build_top_base_chassis(b, z_mid=0.16, primary_col=COL_OBSIDIAN, accent_col=COL_CYAN)
+    # 2重ゴールド＆クローム・フライホイール
+    b.add_beveled_ring(0.46, 0.62, 0.035, 0.22, 0.026, 48, color=COL_GOLD, mat_kind="metal")
+    b.add_beveled_ring(0.56, 0.70, 0.14, 0.265, 0.024, 48, color=COL_OBSIDIAN, mat_kind="metal")
+
+    for k in range(6):
+        base_a = (2.0 * math.pi * k) / 6.0
+        is_long = (k % 2 == 0)
+        secs = []
+        for s in range(9):
+            t = s / 8.0
+            ang = t * math.radians(52.0 if is_long else 44.0)
+            peak = math.sin(t * math.pi)
+            r_extra = 0.165 if is_long else 0.105
+            secs.append({
+                "ang": ang, "r_in": 0.44, "r_out": 0.61 + r_extra * (peak ** 0.72),
+                "z_bot": 0.035, "z_top": 0.255 + 0.045 * peak,
+                "slope_z": (0.042 if is_long else -0.032) * peak, "chamfer": 0.024,
+            })
+        b.add_lofted_blade(secs, color=COL_GOLD if is_long else COL_CHROME, mat_kind="metal", angle_offset=base_a)
+
+        ga = base_a + math.radians(24.0)
+        b.add_box((0.28, 0.042, 0.048),
+                  loc=(math.cos(ga) * 0.49, math.sin(ga) * 0.49, 0.292),
+                  rot=(0.06, -0.06, ga + 0.25),
+                  color=COL_CYAN if is_long else COL_VIOLET, mat_kind="accent", bevel=0.008)
+
+    b.add_gear_teeth(18, 0.34, 0.39, 0.26, 0.295, tooth_arc_ratio=0.45, color=COL_GOLD, mat_kind="metal")
+    b.add_rivet_ring(6, 0.43, 0.285, pin_r=0.024, pin_h=0.036, color=COL_CHROME)
+    b.add_launcher_hooks(radius=0.295, z=0.272, accent_col=COL_CYAN)
+    b.add_gear_chip_base(0.312, bezel_col=COL_GOLD, core_bg_col=COL_OBSIDIAN,
+                         emblem_col=COL_CYAN, ring_accent_col=COL_GOLD)
+    # 中央時空クロック針3Dレリーフ
+    b.add_box((0.15, 0.024, 0.024), loc=(0.04, 0.04, 0.324), rot=(0, 0, math.radians(45)),
+              color=COL_WHITE_GLOW, mat_kind="accent", bevel=0.004)
+    b.add_box((0.11, 0.028, 0.024), loc=(-0.035, 0.02, 0.324), rot=(0, 0, math.radians(150)),
+              color=COL_GOLD, mat_kind="metal", bevel=0.004)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "top_chronos.glb"), mat_metal, mat_accent)
+
+
+def build_top_bahamut(mat_metal, mat_accent):
+    """11. BAHAMUT-Ω【SSR】: 3枚超巨大竜神ダブルアッパー刃（プラチナ×深紅×ロイヤルゴールド×バイオレット）"""
+    b = PartBuilder("top_bahamut")
+    build_top_base_chassis(b, z_mid=0.16, primary_col=COL_OBSIDIAN, accent_col=COL_VIOLET)
+
+    for k in range(3):
+        base_a = (2.0 * math.pi * k) / 3.0
+        # 巨大プラチナ竜神アッパー主翼（最大半径 0.79）
+        secs = []
+        steps = 15
+        for s in range(steps + 1):
+            t = s / steps
+            ang = t * math.radians(106.0)
+            if t < 0.62:
+                u = t / 0.62
+                r_out = 0.52 + 0.275 * (u ** 0.78)
+                slope = 0.05 + 0.06 * u
+            else:
+                u = (t - 0.62) / 0.38
+                r_out = 0.795 - 0.25 * (u ** 1.25)
+                slope = 0.07 * (1.0 - u)
+            secs.append({
+                "ang": ang, "r_in": 0.42, "r_out": r_out,
+                "z_bot": 0.028, "z_top": 0.25 + 0.075 * math.sin(t * math.pi * 0.9),
+                "slope_z": slope, "chamfer": 0.028,
+            })
+        b.add_lofted_blade(secs, color=COL_CHROME, mat_kind="metal", angle_offset=base_a)
+
+        # 上層深紅＆ゴールド二段竜翼アーマー
+        a_secs = []
+        for s in range(10):
+            t = s / 9.0
+            ang = math.radians(8.0) + t * math.radians(84.0)
+            a_secs.append({
+                "ang": ang, "r_in": 0.24, "r_out": 0.48 + 0.23 * math.sin(t * math.pi * 0.85),
+                "z_bot": 0.20, "z_top": 0.305 + 0.025 * math.sin(t * math.pi),
+                "slope_z": 0.03, "chamfer": 0.018,
+            })
+        b.add_lofted_blade(a_secs, color=COL_CRIMSON, mat_kind="accent", angle_offset=base_a)
+
+        # 黄金の竜牙エッジ＆バイオレット結晶
+        ga = base_a + math.radians(60.0)
+        b.add_box((0.26, 0.052, 0.072),
+                  loc=(math.cos(ga) * 0.58, math.sin(ga) * 0.58, 0.26),
+                  rot=(0.14, -0.14, ga + 0.32), color=COL_GOLD, mat_kind="metal", bevel=0.012)
+        va = base_a + math.radians(32.0)
+        b.add_box((0.22, 0.038, 0.048),
+                  loc=(math.cos(va) * 0.44, math.sin(va) * 0.44, 0.308),
+                  rot=(0, -0.06, va + 0.38), color=COL_VIOLET, mat_kind="accent", bevel=0.008)
+
+    b.add_rivet_ring(6, 0.37, 0.292, pin_r=0.026, pin_h=0.038, color=COL_GOLD)
+    b.add_launcher_hooks(radius=0.295, z=0.278, accent_col=COL_GOLD)
+    b.add_gear_chip_base(0.32, bezel_col=COL_GOLD, core_bg_col=COL_OBSIDIAN,
+                         emblem_col=COL_CRIMSON, ring_accent_col=COL_VIOLET)
+    for k in range(3):
+        a = (2.0 * math.pi * k) / 3.0 + math.radians(30.0)
+        b.add_box((0.14, 0.032, 0.026), loc=(math.cos(a) * 0.09, math.sin(a) * 0.09, 0.332),
+                  rot=(0, 0, a + 0.35), color=COL_GOLD, mat_kind="metal", bevel=0.005)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "top_bahamut.glb"), mat_metal, mat_accent)
+
+
+def build_mid_turbo_65(mat_metal, mat_accent):
+    """6. 65 爆速ターボ【SR】(h=0.16): 6枚ジェットタービンフィン＋シアン発光コア"""
+    h = 0.16
+    b = PartBuilder("mid_turbo_65")
+    build_mid_core_hub(b, h, hub_col=COL_DEEP_BLUE, lock_col=COL_CYAN)
+    b.add_beveled_ring(0.28, 0.47, 0.015, h - 0.015, 0.016, 36, color=COL_SILVER, mat_kind="metal")
+    for k in range(6):
+        a = (2.0 * math.pi * k) / 6.0
+        t_secs = []
+        for s in range(7):
+            t = s / 6.0
+            ang = t * math.radians(42.0)
+            peak = math.sin(t * math.pi)
+            t_secs.append({
+                "ang": ang, "r_in": 0.38, "r_out": 0.47 + 0.10 * peak,
+                "z_bot": 0.022, "z_top": h - 0.022, "slope_z": 0.016, "chamfer": 0.014,
+            })
+        b.add_lofted_blade(t_secs, color=COL_CHROME, mat_kind="metal", angle_offset=a)
+        ra = a + math.radians(21.0)
+        b.add_box((0.14, 0.032, 0.026), loc=(math.cos(ra) * 0.45, math.sin(ra) * 0.45, h - 0.016),
+                  rot=(0, 0, ra + 0.3), color=COL_CYAN, mat_kind="accent", bevel=0.005)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "mid_turbo_65.glb"), mat_metal, mat_accent)
+
+
+def build_mid_aegis_80(mat_metal, mat_accent):
+    """7. 80 聖盾重装【SR】(h=0.24): 黄金6角シールド重装甲＋エメラルドガード"""
+    h = 0.24
+    b = PartBuilder("mid_aegis_80")
+    build_mid_core_hub(b, h, hub_col=COL_GUNMETAL, lock_col=COL_GOLD)
+    b.add_beveled_ring(0.30, 0.55, 0.02, h - 0.02, 0.028, 6, color=COL_GOLD, mat_kind="metal")
+    b.add_beveled_ring(0.36, 0.52, 0.06, h - 0.06, 0.02, 12, color=COL_OBSIDIAN, mat_kind="metal")
+    for k in range(6):
+        a = (2.0 * math.pi * k) / 6.0
+        b.add_box((0.08, 0.18, h * 0.62), loc=(math.cos(a) * 0.535, math.sin(a) * 0.535, h * 0.5),
+                  rot=(0, 0, a), color=COL_EMERALD, mat_kind="accent", bevel=0.014)
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "mid_aegis_80.glb"), mat_metal, mat_accent)
+
+
+def build_mid_omega_72(mat_metal, mat_accent):
+    """8. 72 Ωバースト【SSR】(h=0.20): 3層ロイヤルゴールド＆バイオレットプラズマコア"""
+    h = 0.20
+    b = PartBuilder("mid_omega_72")
+    build_mid_core_hub(b, h, hub_col=COL_OBSIDIAN, lock_col=COL_GOLD)
+    b.add_beveled_ring(0.28, 0.52, 0.015, 0.075, 0.016, 36, color=COL_GOLD, mat_kind="metal")
+    b.add_beveled_ring(0.30, 0.55, 0.072, 0.128, 0.016, 36, color=COL_VIOLET, mat_kind="accent")
+    b.add_beveled_ring(0.28, 0.52, 0.125, h - 0.015, 0.016, 36, color=COL_CHROME, mat_kind="metal")
+    b.add_gear_teeth(12, 0.50, 0.575, 0.04, h - 0.04, tooth_arc_ratio=0.42, color=COL_GOLD, mat_kind="metal")
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "mid_omega_72.glb"), mat_metal, mat_accent)
+
+
+def build_bottom_spike_metal(mat_metal, mat_accent):
+    """6. METAL SPIKE【SR】: 超細金属スパイク軸＋14歯クロームギヤ＋サファイアリング"""
+    b = PartBuilder("bottom_spike_metal")
+    build_bottom_upper_neck(b, neck_col=COL_DEEP_BLUE, collar_col=COL_CHROME)
+    prof = [
+        (0.0, 0.0), (0.016, 0.004), (0.055, 0.068),
+        (0.11, 0.105), (0.148, 0.118), (0.148, 0.168), (0.125, 0.180),
+    ]
+    b.add_lathe(prof, 32, color=COL_CHROME, mat_kind="metal", cap_bottom=False)
+    b.add_gear_teeth(14, 0.142, 0.185, 0.116, 0.165, tooth_arc_ratio=0.42, color=COL_SILVER, mat_kind="metal")
+    b.add_beveled_ring(0.145, 0.215, 0.095, 0.122, 0.01, 28, color=COL_CYAN, mat_kind="accent")
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "bottom_spike_metal.glb"), mat_metal, mat_accent)
+
+
+def build_bottom_xtreme_rubber(mat_metal, mat_accent):
+    """7. X-RUBBER【SR】: 極太ラバーフラット軸＋14歯ゴールド大型ギヤ＋クリムゾンラバー"""
+    b = PartBuilder("bottom_xtreme_rubber")
+    build_bottom_upper_neck(b, neck_col=COL_OBSIDIAN, collar_col=COL_GOLD)
+    prof = [
+        (0.0, 0.0), (0.165, 0.0), (0.178, 0.022), (0.178, 0.065),
+        (0.155, 0.092), (0.165, 0.162), (0.135, 0.178),
+    ]
+    b.add_lathe(prof, 32, color=COL_RUBBER_DARK, mat_kind="metal", cap_bottom=False)
+    b.add_beveled_ring(0.168, 0.195, 0.015, 0.062, 0.008, 32, color=COL_CRIMSON, mat_kind="accent")
+    b.add_gear_teeth(14, 0.158, 0.222, 0.092, 0.160, tooth_arc_ratio=0.46, color=COL_GOLD, mat_kind="metal")
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "bottom_xtreme_rubber.glb"), mat_metal, mat_accent)
+
+
+def build_bottom_bearing_gold(mat_metal, mat_accent):
+    """8. GOLD BEARING【SSR】: 黄金ベアリング内蔵ポリッシュ軸＋12粒ベアリング球＋黄金シュラウド"""
+    b = PartBuilder("bottom_bearing_gold")
+    build_bottom_upper_neck(b, neck_col=COL_OBSIDIAN, collar_col=COL_GOLD)
+    b.add_sphere(0.072, 24, 16, loc=(0, 0, 0.068), scale=(1.0, 1.0, 0.96), color=COL_GOLD, mat_kind="metal")
+    prof = [
+        (0.065, 0.072), (0.10, 0.108), (0.145, 0.122), (0.145, 0.168), (0.125, 0.180),
+    ]
+    b.add_lathe(prof, 32, color=COL_CHROME, mat_kind="metal", cap_bottom=False)
+    b.add_gear_teeth(12, 0.138, 0.184, 0.120, 0.166, tooth_arc_ratio=0.42, color=COL_GOLD, mat_kind="metal")
+    b.add_beveled_ring(0.185, 0.245, 0.085, 0.115, 0.01, 32, color=COL_VIOLET, mat_kind="accent")
+    for k in range(12):
+        a = (2.0 * math.pi * k) / 12.0
+        b.add_sphere(0.020, 10, 8, loc=(math.cos(a) * 0.162, math.sin(a) * 0.162, 0.088),
+                     color=COL_GOLD, mat_kind="metal")
+    return b.finalize_and_export(os.path.join(MODELS_DIR, "bottom_bearing_gold.glb"), mat_metal, mat_accent)
+
+
+# ==============================================================================
+# メイン一括生成＆極座標プロファイル JSON 同期（全27パーツ）
 # ==============================================================================
 
 TOP_SPECS = [
-    ("top_drake", "Drake Vortex", "models/top_drake.glb", 1.05, 0.94, build_top_drake),
-    ("top_titan", "Titan Overlord", "models/top_titan.glb", 1.24, 1.08, build_top_titan),
-    ("top_aegis", "Aegis Fortress", "models/top_aegis.glb", 1.18, 1.24, build_top_aegis),
-    ("top_valkyrie", "Valkyrie Phantom", "models/top_valkyrie.glb", 1.10, 0.92, build_top_valkyrie),
-    ("top_phoenix", "Phoenix Flare", "models/top_phoenix.glb", 1.16, 1.30, build_top_phoenix),
-    ("top_cerberus", "Cerberus Fang", "models/top_cerberus.glb", 1.32, 0.98, build_top_cerberus),
+    ("top_drake", "Drake Vortex", "models/top_drake.glb", "N", 1.05, 0.94, build_top_drake),
+    ("top_titan", "Titan Overlord", "models/top_titan.glb", "N", 1.24, 1.08, build_top_titan),
+    ("top_aegis", "Aegis Fortress", "models/top_aegis.glb", "N", 1.18, 1.24, build_top_aegis),
+    ("top_valkyrie", "Valkyrie Phantom", "models/top_valkyrie.glb", "R", 1.10, 0.92, build_top_valkyrie),
+    ("top_phoenix", "Phoenix Flare", "models/top_phoenix.glb", "R", 1.16, 1.30, build_top_phoenix),
+    ("top_cerberus", "Cerberus Fang", "models/top_cerberus.glb", "R", 1.32, 0.98, build_top_cerberus),
+    ("top_leviathan", "Leviathan Vortex", "models/top_leviathan.glb", "SR", 1.18, 1.06, build_top_leviathan),
+    ("top_garuda", "Garuda Wing", "models/top_garuda.glb", "SR", 1.14, 1.36, build_top_garuda),
+    ("top_behemoth", "Behemoth Hammer", "models/top_behemoth.glb", "SR", 1.42, 1.04, build_top_behemoth),
+    ("top_chronos", "Chronos-X", "models/top_chronos.glb", "SSR", 1.32, 1.34, build_top_chronos),
+    ("top_bahamut", "Bahamut-Omega", "models/top_bahamut.glb", "SSR", 1.36, 1.14, build_top_bahamut),
 ]
 
 MID_SPECS = [
@@ -1166,6 +1494,9 @@ MID_SPECS = [
     ("mid_high_wing", build_mid_high_wing),
     ("mid_ultra_low", build_mid_ultra_low),
     ("mid_heavy_guard", build_mid_heavy_guard),
+    ("mid_turbo_65", build_mid_turbo_65),
+    ("mid_aegis_80", build_mid_aegis_80),
+    ("mid_omega_72", build_mid_omega_72),
 ]
 
 BOTTOM_SPECS = [
@@ -1174,14 +1505,17 @@ BOTTOM_SPECS = [
     ("bottom_wide_anchor", build_bottom_wide_anchor),
     ("bottom_rush_gear", build_bottom_rush_gear),
     ("bottom_ball_eternal", build_bottom_ball_eternal),
+    ("bottom_spike_metal", build_bottom_spike_metal),
+    ("bottom_xtreme_rubber", build_bottom_xtreme_rubber),
+    ("bottom_bearing_gold", build_bottom_bearing_gold),
 ]
 
 
 def run_all():
     summary = []
 
-    # 1. 上段6種（GLB出力＋72分割極座標プロファイルJSON同期）
-    for pid, name, model_path, mass, inertia, fn in TOP_SPECS:
+    # 1. 上段11種（GLB出力＋72分割極座標プロファイルJSON同期＋rarity付与）
+    for pid, name, model_path, rarity, mass, inertia, fn in TOP_SPECS:
         clear_scene()
         mat_metal, mat_accent = create_aaa_materials()
         objs = fn(mat_metal, mat_accent)
@@ -1192,6 +1526,7 @@ def run_all():
                 "id": pid,
                 "name": name,
                 "modelPath": model_path,
+                "rarity": rarity,
                 "mass": mass,
                 "inertia": inertia,
                 "profile": profile,
@@ -1203,10 +1538,10 @@ def run_all():
         s_min = min(profile["slopeAngle"])
         s_max = max(profile["slopeAngle"])
         summary.append(
-            f"TOP {pid}: {glb_size // 1024}KB | r=[{r_min:.3f}..{r_max:.3f}] slope=[{s_min:.3f}..{s_max:.3f}]"
+            f"TOP [{rarity}] {pid}: {glb_size // 1024}KB | r=[{r_min:.3f}..{r_max:.3f}] slope=[{s_min:.3f}..{s_max:.3f}]"
         )
 
-    # 2. 中段5種
+    # 2. 中段8種
     for pid, fn in MID_SPECS:
         clear_scene()
         mat_metal, mat_accent = create_aaa_materials()
@@ -1214,7 +1549,7 @@ def run_all():
         glb_size = os.path.getsize(os.path.join(MODELS_DIR, f"{pid}.glb"))
         summary.append(f"MID {pid}: {glb_size // 1024}KB")
 
-    # 3. 下段5種
+    # 3. 下段8種
     for pid, fn in BOTTOM_SPECS:
         clear_scene()
         mat_metal, mat_accent = create_aaa_materials()
@@ -1222,7 +1557,7 @@ def run_all():
         glb_size = os.path.getsize(os.path.join(MODELS_DIR, f"{pid}.glb"))
         summary.append(f"BOT {pid}: {glb_size // 1024}KB")
 
-    print("=== AAA 16 PARTS BUILD COMPLETE ===")
+    print("=== AAA 27 PARTS BUILD COMPLETE ===")
     for line in summary:
         print(line)
 
