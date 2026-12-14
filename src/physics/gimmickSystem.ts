@@ -6,6 +6,7 @@ import type {
   GimmickSlotState,
   GimmickTriggerEvent,
   MidGimmickId,
+  Vec3,
 } from './types';
 
 export interface GimmickMeta {
@@ -18,78 +19,64 @@ export interface GimmickMeta {
   readonly cooldownSec: number;
 }
 
+/**
+ * 中段パーツ専用のわかりやすい切り札スキル（すべて1試合1回限定）
+ * 下段（軸先）はアクティブ技を廃止し、太さ・素材の純粋な物理特性で差別化
+ */
 export const GIMMICK_META: Record<AnyGimmickId, GimmickMeta> = {
   none: {
     id: 'none',
     nameJa: 'なし',
     shortLabel: 'NONE',
-    hint: 'パッシブなし',
+    hint: 'パッシブ特性のみ',
     maxUses: 0,
     durationSec: 0,
     cooldownSec: 0,
   },
-  recoil_spring: {
-    id: 'recoil_spring',
-    nameJa: 'リコイル・スプリング',
-    shortLabel: 'RECOIL',
-    hint: '1回限定：衝突スロー中のジャスト入力で超反撃＆打ち上げ',
+  overdrive: {
+    id: 'overdrive',
+    nameJa: 'ターボ加速',
+    shortLabel: 'ターボ加速',
+    hint: '1回限定：相手へ一気に超高速突撃＆3秒間パワーUP',
     maxUses: 1,
-    durationSec: 2.0,
+    durationSec: 3.0,
     cooldownSec: 1.0,
   },
-  free_ring: {
-    id: 'free_ring',
-    nameJa: 'フリー・イナシア',
-    shortLabel: 'FREE RING',
-    hint: '1回限定：衝撃60%カット＆持久ブースト',
+  iron_guard: {
+    id: 'iron_guard',
+    nameJa: '鉄壁ガード',
+    shortLabel: '鉄壁ガード',
+    hint: '1回限定：吹っ飛び＆バースト70%カット＋急ブレーキ踏ん張り',
+    maxUses: 1,
+    durationSec: 3.5,
+    cooldownSec: 1.0,
+  },
+  wing_slash: {
+    id: 'wing_slash',
+    nameJa: '巨大刃展開',
+    shortLabel: '巨大刃展開',
+    hint: '1回限定：中段ウイングが大きく展開しリーチ＆弾き力大幅UP',
     maxUses: 1,
     durationSec: 4.5,
     cooldownSec: 1.0,
   },
-  wing_deploy: {
-    id: 'wing_deploy',
-    nameJa: 'ウイング展開',
-    shortLabel: 'WING OPEN',
-    hint: '1回限定：刃リーチ大幅拡大＆超強打',
+  counter_burst: {
+    id: 'counter_burst',
+    nameJa: '反撃カウンター',
+    shortLabel: '反撃カウンター',
+    hint: '1回限定：次の衝突で衝撃を倍返し＆大打ち上げ（スロー中ジャスト強化）',
     maxUses: 1,
-    durationSec: 5.0,
-    cooldownSec: 1.0,
-  },
-  mode_change: {
-    id: 'mode_change',
-    nameJa: '軸先モードチェンジ',
-    shortLabel: 'MODE SHIFT',
-    hint: '1回限定：超高速アタック解放 ⇔ 中央ロック切替',
-    maxUses: 1,
-    durationSec: 0,
-    cooldownSec: 1.0,
-  },
-  anchor_lock: {
-    id: 'anchor_lock',
-    nameJa: 'アンカーロック',
-    shortLabel: 'ANCHOR',
-    hint: '1回限定：超質量＆急ブレーキで場外から踏みとどまる',
-    maxUses: 1,
-    durationSec: 3.2,
-    cooldownSec: 1.0,
-  },
-  bearing_guard: {
-    id: 'bearing_guard',
-    nameJa: 'ベアリング・ガード',
-    shortLabel: 'BEARING',
-    hint: '1回限定：傾き強制復元＆回転維持を大幅強化',
-    maxUses: 1,
-    durationSec: 4.0,
+    durationSec: 2.5,
     cooldownSec: 1.0,
   },
 };
 
 export interface EffectiveBeyModifiers {
-  /** 極座標半径への加算（ウイング展開時 +0.13） */
+  /** 極座標半径への加算（巨大刃展開時 +0.18） */
   radiusBonus: number;
-  /** 実効質量倍率（アンカーロック時 ×2.35） */
+  /** 実効質量倍率（鉄壁ガード時 ×2.4） */
   massMultiplier: number;
-  /** 実効摩擦倍率（モードチェンジ / アンカーロック） */
+  /** 実効摩擦倍率 */
   frictionMultiplier: number;
   /** 傾き復元力倍率 */
   recoveryMultiplier: number;
@@ -97,11 +84,17 @@ export interface EffectiveBeyModifiers {
   staminaDrainMultiplier: number;
   /** 被弾時バーストダメージ軽減倍率 */
   incomingBurstMultiplier: number;
-  /** アンカーロックによる緊急ブレーキ強さ */
-  anchorBrakeDrag: number;
-  /** リコイルスプリング待機中か */
+  /** 被弾時の吹っ飛び軽減倍率（鉄壁ガード時 0.32） */
+  knockbackMultiplier: number;
+  /** 攻撃時の相手吹っ飛び倍率（ターボ加速・巨大刃展開） */
+  attackMultiplier: number;
+  /** 鉄壁ガードによる急ブレーキ抵抗 */
+  guardBrakeDrag: number;
+  /** ターボ加速発動中か */
+  overdriveActive: boolean;
+  /** 反撃カウンター待機中か */
   recoilActive: boolean;
-  /** リコイルスプリングがスロー中ジャスト入力されたか */
+  /** 反撃カウンターがスロー中ジャスト入力されたか */
   recoilJust: boolean;
 }
 
@@ -124,7 +117,7 @@ export function createGimmickSlotState(
 }
 
 /**
- * プレイヤーまたはCPUのギミック発動を試みる
+ * プレイヤーまたはCPUの中段スキル発動を試みる
  */
 export function tryActivateGimmick(
   bey: BeyState,
@@ -132,12 +125,14 @@ export function tryActivateGimmick(
   isSlowMotionWindow: boolean,
   elapsed: number,
   outEvents: GimmickTriggerEvent[],
+  opponentPos?: Readonly<Vec3>,
 ): boolean {
+  if (slot !== 'mid') return false;
   if (bey.isOut || bey.isStopped || bey.isBursted || bey.isCollapsing) {
     return false;
   }
 
-  const st = bey.gimmicks[slot];
+  const st = bey.gimmicks.mid;
   const meta = GIMMICK_META[st.gimmickId];
   if (st.gimmickId === 'none' || st.usesLeft <= 0 || st.cooldownTimer > 0) {
     return false;
@@ -148,62 +143,52 @@ export function tryActivateGimmick(
 
   st.usesLeft -= 1;
   st.cooldownTimer = meta.cooldownSec;
+  st.activeTimer = meta.durationSec;
 
   let isJust = false;
-  let label = meta.shortLabel;
+  let label = `${meta.nameJa}!!`;
 
-  if (st.gimmickId === 'mode_change') {
-    st.toggledAttackMode = !st.toggledAttackMode;
-    label = st.toggledAttackMode ? 'ATTACK OVERDRIVE!!' : 'CENTER LOCK!!';
-    if (!st.toggledAttackMode) {
-      bey.vel.x *= 0.48;
-      bey.vel.z *= 0.48;
-      bey.omega = Math.min(bey.maxOmega, bey.omega + 5.0);
-    } else {
-      const r = Math.max(1e-4, Math.hypot(bey.pos.x, bey.pos.z));
-      const tx = (-bey.pos.z / r) * bey.spinDir;
-      const tz = (bey.pos.x / r) * bey.spinDir;
-      bey.vel.x += tx * 6.5;
-      bey.vel.z += tz * 6.5;
-    }
-  } else if (st.gimmickId === 'recoil_spring') {
-    isJust = isSlowMotionWindow;
-    st.activeTimer = meta.durationSec;
-    st.justBoosted = isJust;
-    label = isJust ? 'JUST RECOIL!!' : 'RECOIL GUARD!!';
-  } else if (st.gimmickId === 'anchor_lock') {
-    st.activeTimer = meta.durationSec;
+  if (st.gimmickId === 'overdrive') {
+    // ターボ加速：相手（または中央）へ向けて一気に超高速突撃！
+    const aimX = opponentPos ? opponentPos.x : 0;
+    const aimZ = opponentPos ? opponentPos.z : 0;
+    const dx = aimX - bey.pos.x;
+    const dz = aimZ - bey.pos.z;
+    const dLen = Math.max(1e-4, Math.hypot(dx, dz));
+    const boostSpeed = 18.2;
+    bey.vel.x = (dx / dLen) * boostSpeed;
+    bey.vel.z = (dz / dLen) * boostSpeed;
+    bey.knockbackTimer = 0;
+    label = 'ターボ加速!!';
+  } else if (st.gimmickId === 'iron_guard') {
+    // 鉄壁ガード：吹き飛びを急ブレーキで食い止め＆体勢立て直し！
     const r = Math.hypot(bey.pos.x, bey.pos.z);
-    if (r > 3.4) {
+    if (r > 3.6 || bey.knockbackTimer > 0) {
       isJust = true;
-      label = 'JUST ANCHOR!!';
+      label = 'ジャスト鉄壁ガード!!';
     } else {
-      label = 'ANCHOR LOCK!!';
+      label = '鉄壁ガード!!';
     }
-    bey.vel.x *= 0.25;
-    bey.vel.z *= 0.25;
-    bey.tilt.x *= 0.35;
-    bey.tilt.z *= 0.35;
+    bey.vel.x *= 0.24;
+    bey.vel.z *= 0.24;
+    bey.tilt.x *= 0.3;
+    bey.tilt.z *= 0.3;
     bey.tiltVel.x *= 0.2;
     bey.tiltVel.z *= 0.2;
-  } else if (st.gimmickId === 'bearing_guard') {
-    st.activeTimer = meta.durationSec;
-    bey.tilt.x *= 0.4;
-    bey.tilt.z *= 0.4;
-    bey.omega = Math.min(bey.maxOmega, bey.omega + 4.5);
-    label = 'BEARING GUARD!!';
-  } else if (st.gimmickId === 'free_ring') {
-    st.activeTimer = meta.durationSec;
-    bey.omega = Math.min(bey.maxOmega, bey.omega + 3.5);
-    label = 'FREE INERTIA!!';
-  } else {
-    st.activeTimer = meta.durationSec;
-    label = 'WING DEPLOY!!';
+    bey.knockbackTimer = 0;
+  } else if (st.gimmickId === 'wing_slash') {
+    // 巨大刃展開：中段ウイングが大きく展開してリーチ＆破壊力UP！
+    label = '巨大刃展開!!';
+  } else if (st.gimmickId === 'counter_burst') {
+    // 反撃カウンター：スロー中ジャスト入力なら超倍返し！
+    isJust = isSlowMotionWindow;
+    st.justBoosted = isJust;
+    label = isJust ? 'ジャスト反撃カウンター!!' : '反撃カウンター構え!!';
   }
 
   outEvents.push({
     beyId: bey.id,
-    slot,
+    slot: 'mid',
     gimmickId: st.gimmickId,
     label,
     isJust,
@@ -218,29 +203,26 @@ export function tryActivateGimmick(
  * ギミックタイマーを物理時間 dt 分進める
  */
 export function stepGimmickTimers(bey: BeyState, dt: number): void {
-  for (const slot of ['mid', 'bottom'] as const) {
-    const st = bey.gimmicks[slot];
-    if (st.activeTimer > 0) {
-      st.activeTimer = Math.max(0, st.activeTimer - dt);
-      if (st.activeTimer === 0) {
-        st.justBoosted = false;
-      }
-    }
-    if (st.cooldownTimer > 0) {
-      st.cooldownTimer = Math.max(0, st.cooldownTimer - dt);
+  const st = bey.gimmicks.mid;
+  if (st.activeTimer > 0) {
+    st.activeTimer = Math.max(0, st.activeTimer - dt);
+    if (st.activeTimer === 0) {
+      st.justBoosted = false;
     }
   }
+  if (st.cooldownTimer > 0) {
+    st.cooldownTimer = Math.max(0, st.cooldownTimer - dt);
+  }
 
-  // ウイング展開時の見た目スケールを滑らかに更新
+  // 巨大刃展開（wing_slash）時の見た目スケールをダイナミックに展開
   const wingActive =
-    bey.gimmicks.mid.gimmickId === 'wing_deploy' &&
-    bey.gimmicks.mid.activeTimer > 0;
-  const targetWing = wingActive ? 1.32 : 1.0;
-  bey.visualWingScale += (targetWing - bey.visualWingScale) * Math.min(1, dt * 12);
+    st.gimmickId === 'wing_slash' && st.activeTimer > 0;
+  const targetWing = wingActive ? 1.42 : 1.0;
+  bey.visualWingScale += (targetWing - bey.visualWingScale) * Math.min(1, dt * 13);
 }
 
 /**
- * 現在のギミック状態から物理演算用の修飾子を算出（純粋関数）
+ * 現在の中段スキル状態から物理演算用の修飾子を算出（純粋関数）
  */
 export function computeEffectiveModifiers(bey: BeyState): EffectiveBeyModifiers {
   let radiusBonus = 0;
@@ -249,46 +231,37 @@ export function computeEffectiveModifiers(bey: BeyState): EffectiveBeyModifiers 
   let recoveryMultiplier = 1.0;
   let staminaDrainMultiplier = 1.0;
   let incomingBurstMultiplier = 1.0;
-  let anchorBrakeDrag = 0;
+  let knockbackMultiplier = 1.0;
+  let attackMultiplier = 1.0;
+  let guardBrakeDrag = 0;
+  let overdriveActive = false;
   let recoilActive = false;
   let recoilJust = false;
 
   const mid = bey.gimmicks.mid;
-  const bot = bey.gimmicks.bottom;
-
-  // 中段ギミック効果（1試合1回限定の切り札強化）
-  if (mid.gimmickId === 'free_ring') {
-    incomingBurstMultiplier *= mid.activeTimer > 0 ? 0.40 : 0.78;
-    if (mid.activeTimer > 0) {
-      staminaDrainMultiplier *= 0.52;
-      recoveryMultiplier *= 1.5;
+  if (mid.activeTimer > 0) {
+    if (mid.gimmickId === 'overdrive') {
+      overdriveActive = true;
+      frictionMultiplier *= 1.38;
+      attackMultiplier *= 1.32;
+      incomingBurstMultiplier *= 0.45;
+      staminaDrainMultiplier *= 1.18;
+    } else if (mid.gimmickId === 'iron_guard') {
+      massMultiplier *= 2.4;
+      recoveryMultiplier *= 2.4;
+      incomingBurstMultiplier *= 0.30;
+      knockbackMultiplier *= 0.32;
+      guardBrakeDrag += 4.6;
+      staminaDrainMultiplier *= 0.72;
+    } else if (mid.gimmickId === 'wing_slash') {
+      radiusBonus += 0.18;
+      attackMultiplier *= 1.28;
+      staminaDrainMultiplier *= 1.22;
+    } else if (mid.gimmickId === 'counter_burst') {
+      recoilActive = true;
+      recoilJust = mid.justBoosted;
+      incomingBurstMultiplier *= mid.justBoosted ? 0.20 : 0.45;
     }
-  } else if (mid.gimmickId === 'wing_deploy' && mid.activeTimer > 0) {
-    radiusBonus += 0.16;
-    staminaDrainMultiplier *= 1.32;
-  } else if (mid.gimmickId === 'recoil_spring' && mid.activeTimer > 0) {
-    recoilActive = true;
-    recoilJust = mid.justBoosted;
-    incomingBurstMultiplier *= mid.justBoosted ? 0.28 : 0.58;
-  }
-
-  // 下段ギミック効果
-  if (bot.gimmickId === 'mode_change') {
-    if (bot.toggledAttackMode) {
-      frictionMultiplier *= 1.15;
-    } else {
-      frictionMultiplier *= 0.38;
-      staminaDrainMultiplier *= 0.76;
-      recoveryMultiplier *= 1.28;
-    }
-  } else if (bot.gimmickId === 'anchor_lock' && bot.activeTimer > 0) {
-    massMultiplier *= 2.8;
-    frictionMultiplier *= 0.55;
-    recoveryMultiplier *= 2.4;
-    anchorBrakeDrag += 5.4;
-  } else if (bot.gimmickId === 'bearing_guard') {
-    staminaDrainMultiplier *= bot.activeTimer > 0 ? 0.38 : 0.90;
-    recoveryMultiplier *= bot.activeTimer > 0 ? 2.6 : 1.12;
   }
 
   return {
@@ -298,53 +271,51 @@ export function computeEffectiveModifiers(bey: BeyState): EffectiveBeyModifiers 
     recoveryMultiplier,
     staminaDrainMultiplier,
     incomingBurstMultiplier,
-    anchorBrakeDrag,
+    knockbackMultiplier,
+    attackMultiplier,
+    guardBrakeDrag,
+    overdriveActive,
     recoilActive,
     recoilJust,
   };
 }
 
 /**
- * リコイルスプリングによるカウンター成立後にタイマーを消費する
+ * 反撃カウンター成立後にタイマーを消費する
  */
 export function consumeRecoilTrigger(bey: BeyState): void {
-  if (bey.gimmicks.mid.gimmickId === 'recoil_spring') {
+  if (bey.gimmicks.mid.gimmickId === 'counter_burst') {
     bey.gimmicks.mid.activeTimer = 0;
     bey.gimmicks.mid.justBoosted = false;
   }
 }
 
 /**
- * CPU のシンプルな戦術ギミック発動AI（1試合中、好機で1回ほど発動）
+ * CPU の中段スキル発動AI（1試合1回、好機やピンチで発動）
  */
 export function evaluateCpuGimmickAI(
   cpu: BeyState,
+  playerPos: Readonly<Vec3>,
   isSlowMotionWindow: boolean,
   elapsed: number,
   outEvents: GimmickTriggerEvent[],
 ): void {
-  if (elapsed < 2.2) return;
+  if (elapsed < 2.0) return;
 
-  // 1. 中段ギミック判断
   const mid = cpu.gimmicks.mid;
-  if (mid.usesLeft > 0 && mid.cooldownTimer <= 0 && mid.activeTimer <= 0) {
-    if (mid.gimmickId === 'recoil_spring' && isSlowMotionWindow) {
-      tryActivateGimmick(cpu, 'mid', true, elapsed, outEvents);
-    } else if (mid.gimmickId === 'free_ring' && cpu.burstDamage > cpu.burstResistance * 0.42) {
-      tryActivateGimmick(cpu, 'mid', isSlowMotionWindow, elapsed, outEvents);
-    } else if (mid.gimmickId === 'wing_deploy' && elapsed > 4.0 && cpu.omega > 26) {
-      tryActivateGimmick(cpu, 'mid', isSlowMotionWindow, elapsed, outEvents);
-    }
-  }
+  if (mid.usesLeft <= 0 || mid.cooldownTimer > 0 || mid.activeTimer > 0) return;
 
-  // 2. 下段ギミック判断
-  const bot = cpu.gimmicks.bottom;
-  if (bot.usesLeft > 0 && bot.cooldownTimer <= 0 && bot.activeTimer <= 0) {
-    const r = Math.hypot(cpu.pos.x, cpu.pos.z);
-    if (bot.gimmickId === 'anchor_lock' && r > 4.6) {
-      tryActivateGimmick(cpu, 'bottom', isSlowMotionWindow, elapsed, outEvents);
-    } else if (bot.gimmickId === 'bearing_guard' && cpu.omega < 30 && cpu.omega > 12) {
-      tryActivateGimmick(cpu, 'bottom', isSlowMotionWindow, elapsed, outEvents);
-    }
+  const r = Math.hypot(cpu.pos.x, cpu.pos.z);
+  if (mid.gimmickId === 'counter_burst' && isSlowMotionWindow) {
+    tryActivateGimmick(cpu, 'mid', true, elapsed, outEvents, playerPos);
+  } else if (
+    mid.gimmickId === 'iron_guard' &&
+    (r > 4.2 || cpu.knockbackTimer > 0 || cpu.burstDamage > cpu.burstResistance * 0.45)
+  ) {
+    tryActivateGimmick(cpu, 'mid', isSlowMotionWindow, elapsed, outEvents, playerPos);
+  } else if (mid.gimmickId === 'overdrive' && elapsed > 3.2 && cpu.omega > 28) {
+    tryActivateGimmick(cpu, 'mid', isSlowMotionWindow, elapsed, outEvents, playerPos);
+  } else if (mid.gimmickId === 'wing_slash' && elapsed > 3.5 && cpu.omega > 26) {
+    tryActivateGimmick(cpu, 'mid', isSlowMotionWindow, elapsed, outEvents, playerPos);
   }
 }

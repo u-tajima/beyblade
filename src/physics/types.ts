@@ -16,14 +16,18 @@ export interface PolarProfile {
   slopeAngle: number[];
 }
 
-export type MidGimmickId = 'none' | 'free_ring' | 'recoil_spring' | 'wing_deploy';
-export type BottomGimmickId =
+export type MidGimmickId =
   | 'none'
-  | 'mode_change'
-  | 'anchor_lock'
-  | 'bearing_guard';
+  | 'overdrive'
+  | 'iron_guard'
+  | 'wing_slash'
+  | 'counter_burst';
+export type BottomGimmickId = 'none';
 export type AnyGimmickId = MidGimmickId | BottomGimmickId;
 export type GimmickSlot = 'mid' | 'bottom';
+
+export type TipWidth = 'thin' | 'medium' | 'wide';
+export type TipMaterial = 'rubber' | 'pom' | 'metal';
 
 export interface TopPart {
   id: string;
@@ -39,7 +43,15 @@ export interface MidPart {
   id: string;
   name: string;
   modelPath: string;
+  /** 重心および上段の高さ（超低: 0.70 / 低: 0.80 / 重: 0.95 / 標準: 1.00 / 超高: 1.28） */
   heightOffset: number;
+  /** 高さラベル（UI表示用） */
+  heightLabel: string;
+  /** 中段パーツによる質量補正（軽量・重装甲などのベイ個性） */
+  massBonus: number;
+  /** 中段パーツによる慣性モーメント（持久）補正 */
+  inertiaBonus: number;
+  /** バースト耐性（最大ゲージ量） */
   burstResistance: number;
   gimmickId: MidGimmickId;
 }
@@ -48,8 +60,17 @@ export interface BottomPart {
   id: string;
   name: string;
   modelPath: string;
+  /** 軸先の太さ区分（細め＝中央安定 / 標準＝バランス / 太め＝動き回る） */
+  tipWidth: TipWidth;
+  /** 軸先の素材（ラバー＝滑りにくい / POM＝滑らか / メタル＝超低摩擦） */
+  tipMaterial: TipMaterial;
+  /** 床との駆動摩擦係数（太め・高摩擦ほど動き回る＆X-DASHしやすい） */
   friction: number;
+  /** 素材による滑りにくさ（0.3 滑りやすいメタル 〜 1.0 高グリップラバー） */
+  grip: number;
+  /** 傾きからの復元力 */
   recovery: number;
+  /** 回転数の減衰係数 */
   staminaDrain: number;
   gimmickId: BottomGimmickId;
 }
@@ -113,10 +134,15 @@ export interface BeyState {
   readonly mass: number;
   readonly inertia: number;
   readonly friction: number;
+  /** 軸先素材の滑りにくさ（0.3〜1.0、ラバーほど吹っ飛び耐性・床ブレーキが強い） */
+  readonly grip: number;
+  readonly tipWidth: TipWidth;
+  readonly tipMaterial: TipMaterial;
   readonly recovery: number;
   readonly staminaDrain: number;
   readonly burstResistance: number;
   readonly heightOffset: number;
+  readonly heightLabel: string;
   readonly spinDir: 1 | -1;
   /** 上段パーツの極座標外周プロファイル（ミクロ衝突参照用） */
   readonly profile: PolarProfile;

@@ -73,9 +73,6 @@ export class Hud {
   private readonly midSkillBtn: HTMLButtonElement;
   private readonly midSkillName: HTMLSpanElement;
   private readonly midSkillDots: HTMLSpanElement;
-  private readonly botSkillBtn: HTMLButtonElement;
-  private readonly botSkillName: HTMLSpanElement;
-  private readonly botSkillDots: HTMLSpanElement;
 
   private readonly resultOverlay: HTMLDivElement;
   private readonly resultFinishText: HTMLDivElement;
@@ -231,21 +228,15 @@ export class Hud {
             </svg>
           </div>
 
-          <button type="button" class="skill-btn skill-mid" data-role="mid-skill-btn">
-            <span class="skill-tag">MID</span>
-            <span class="skill-name" data-role="mid-skill-name">RECOIL</span>
-            <span class="skill-dots" data-role="mid-skill-dots"></span>
-          </button>
-
-          <button type="button" class="skill-btn skill-bot" data-role="bot-skill-btn">
+          <button type="button" class="skill-btn skill-mid skill-single" data-role="mid-skill-btn">
             <span class="skill-icon-bolt" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
                 <polygon points="13 2 3 14 11 14 10 22 21 10 13 10 13 2" />
               </svg>
             </span>
-            <span class="skill-tag">BOT</span>
-            <span class="skill-name" data-role="bot-skill-name">MODE</span>
-            <span class="skill-dots" data-role="bot-skill-dots"></span>
+            <span class="skill-tag">MID SKILL</span>
+            <span class="skill-name" data-role="mid-skill-name">反撃カウンター</span>
+            <span class="skill-dots" data-role="mid-skill-dots"></span>
           </button>
 
           <button type="button" class="reset-fab" data-role="reset-btn" aria-label="Reset">
@@ -291,9 +282,6 @@ export class Hud {
     this.midSkillBtn = this.mustQuery<HTMLButtonElement>('[data-role="mid-skill-btn"]');
     this.midSkillName = this.mustQuery<HTMLSpanElement>('[data-role="mid-skill-name"]');
     this.midSkillDots = this.mustQuery<HTMLSpanElement>('[data-role="mid-skill-dots"]');
-    this.botSkillBtn = this.mustQuery<HTMLButtonElement>('[data-role="bot-skill-btn"]');
-    this.botSkillName = this.mustQuery<HTMLSpanElement>('[data-role="bot-skill-name"]');
-    this.botSkillDots = this.mustQuery<HTMLSpanElement>('[data-role="bot-skill-dots"]');
 
     this.resultOverlay = this.mustQuery<HTMLDivElement>('[data-role="result-overlay"]');
     this.resultFinishText = this.mustQuery<HTMLDivElement>('[data-role="result-finish"]');
@@ -332,10 +320,6 @@ export class Hud {
 
     this.midSkillBtn.addEventListener('click', () => {
       callbacks.onGimmickTrigger('mid');
-    });
-
-    this.botSkillBtn.addEventListener('click', () => {
-      callbacks.onGimmickTrigger('bottom');
     });
 
     this.mustQuery<HTMLButtonElement>('[data-role="reset-btn"]').addEventListener(
@@ -551,7 +535,7 @@ export class Hud {
       this.calloutBanner.style.opacity = '0';
     }
 
-    // バトル中のギミックボタン状態同期
+    // バトル中の中段切り札スキルボタン状態同期（下段は物理特性のみ・技なし）
     if (state.phase === 'running') {
       this.syncSkillButton(
         this.midSkillBtn,
@@ -559,14 +543,6 @@ export class Hud {
         this.midSkillDots,
         player,
         'mid',
-        state.micro.active,
-      );
-      this.syncSkillButton(
-        this.botSkillBtn,
-        this.botSkillName,
-        this.botSkillDots,
-        player,
-        'bottom',
         state.micro.active,
       );
     }
@@ -633,9 +609,10 @@ export class Hud {
 
     const isJustChance =
       !disabled &&
-      ((st.gimmickId === 'recoil_spring' && isSlowWindow) ||
-        (st.gimmickId === 'anchor_lock' &&
-          Math.hypot(player.pos.x, player.pos.z) > 3.8));
+      ((st.gimmickId === 'counter_burst' && isSlowWindow) ||
+        (st.gimmickId === 'iron_guard' &&
+          (Math.hypot(player.pos.x, player.pos.z) > 3.8 ||
+            player.knockbackTimer > 0)));
 
     btn.disabled = disabled;
     btn.classList.toggle('is-active', isActive);
@@ -643,13 +620,13 @@ export class Hud {
     btn.classList.toggle('is-depleted', depleted);
 
     if (depleted) {
-      nameEl.textContent = 'USED';
-    } else if (st.gimmickId === 'mode_change') {
-      nameEl.textContent = st.toggledAttackMode ? 'ATK → CTR' : 'CTR → ATK';
+      nameEl.textContent = '使用済み';
+    } else if (isActive) {
+      nameEl.textContent = `${meta.nameJa} 発動中`;
     } else if (isJustChance) {
-      nameEl.textContent = 'JUST!';
+      nameEl.textContent = `今だ！${meta.nameJa}!!`;
     } else {
-      nameEl.textContent = meta.shortLabel;
+      nameEl.textContent = meta.nameJa;
     }
 
     let dotsHtml = '';

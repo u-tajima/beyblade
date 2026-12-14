@@ -243,8 +243,18 @@ function computeMicroImpact(
   const spinTangentialKick =
     (a.omega * a.spinDir + b.omega * b.spinDir) * (0.016 + bladeEngagement * 0.018);
 
-  const multA = recoilMultiplierA * xDashMultiplierA * dmgBoostA;
-  const multB = recoilMultiplierB * xDashMultiplierB * dmgBoostB;
+  const multA =
+    recoilMultiplierA *
+    xDashMultiplierA *
+    dmgBoostA *
+    modA.knockbackMultiplier *
+    modB.attackMultiplier;
+  const multB =
+    recoilMultiplierB *
+    xDashMultiplierB *
+    dmgBoostB *
+    modB.knockbackMultiplier *
+    modA.attackMultiplier;
 
   const newVelA: Vec2 = {
     x:
@@ -274,17 +284,36 @@ function computeMicroImpact(
   );
 
   // 高低差＆刃傾斜角に応じた「角速度増減」「傾きダメージ」「バーストダメージ」
-  // 4〜7回の激しいクラッシュの応酬でバースト・スピン・オーバーが盛り上がる黄金配分
+  // 1) 回転力が落ちてきた後半はバーストしない（高回転＆高速衝撃でのみロックが外れる！）
+  // 2) 勢いを持ってぶつかりにいった攻め側がバーストするのは不自然なため、攻め側の被バーストを大幅カット！
+  const approachSpeed = Math.abs(velAlongNormal);
+  const spinEnergyGate = Math.max(0, Math.min(1, (spinSum - 50) / 48));
+  const speedEnergyGate = Math.max(0, Math.min(1, (approachSpeed - 2.2) / 5.5));
+  const burstEnergyFactor = spinEnergyGate * (0.28 + 0.72 * speedEnergyGate);
+
+  // 衝突方向に対する各機の突進モメンタム（相手へ向かって勢いよくぶつかりに行った度合い）
+  const chargeVelA =
+    Math.max(0, a.vel.x * nx + a.vel.z * nz) +
+    (xDashA ? 10.0 : 0) +
+    (modA.overdriveActive ? 6.0 : 0);
+  const chargeVelB =
+    Math.max(0, -(b.vel.x * nx + b.vel.z * nz)) +
+    (xDashB ? 10.0 : 0) +
+    (modB.overdriveActive ? 6.0 : 0);
+
   let deltaOmegaA = -intensity * 1.95;
   let deltaOmegaB = -intensity * 1.95;
   let tiltMagA = intensity * 0.38;
   let tiltMagB = intensity * 0.38;
-  let burstDamageA = intensity * (7.8 + bladeEngagement * 6.8);
-  let burstDamageB = intensity * (7.8 + bladeEngagement * 6.8);
+  // 高エネルギー帯でのバースト蓄積（低回転後半は burstEnergyFactor -> 0 でバーストしない！）
+  let burstDamageA =
+    burstEnergyFactor * intensity * (13.5 + bladeEngagement * 11.5);
+  let burstDamageB =
+    burstEnergyFactor * intensity * (13.5 + bladeEngagement * 11.5);
 
   if (kind === 'clash') {
-    burstDamageA *= 1.14;
-    burstDamageB *= 1.14;
+    burstDamageA *= 1.15;
+    burstDamageB *= 1.15;
     tiltMagA *= 1.06;
     tiltMagB *= 1.06;
   } else if (kind === 'upper' && upperSide) {
@@ -295,12 +324,12 @@ function computeMicroImpact(
     if (upperSide === 'a') {
       tiltMagB *= 1.75 * upperBonus;
       burstDamageB *= 1.65 * upperBonus;
-      burstDamageA *= 0.55;
+      burstDamageA *= 0.35;
       tiltMagA *= 0.65;
     } else {
       tiltMagA *= 1.75 * upperBonus;
       burstDamageA *= 1.65 * upperBonus;
-      burstDamageB *= 0.55;
+      burstDamageB *= 0.35;
       tiltMagB *= 0.65;
     }
   } else if (kind === 'smash' && smashSide) {
@@ -321,8 +350,23 @@ function computeMicroImpact(
     }
   }
 
+  // 勢いを持ってぶつかりに行った側（攻め側）はバーストしない／極小化（相手の反撃カウンター成立時を除く）
+  if (chargeVelA > chargeVelB + 1.6 && recoilCounteredBy !== b.id) {
+    const dominance = Math.min(1, (chargeVelA - chargeVelB) / 6.0);
+    burstDamageA *= xDashA || modA.overdriveActive ? 0.0 : Math.max(0.05, 1 - dominance * 0.95);
+    burstDamageB *= 1.0 + dominance * 0.42;
+  } else if (chargeVelB > chargeVelA + 1.6 && recoilCounteredBy !== a.id) {
+    const dominance = Math.min(1, (chargeVelB - chargeVelA) / 6.0);
+    burstDamageB *= xDashB || modB.overdriveActive ? 0.0 : Math.max(0.05, 1 - dominance * 0.95);
+    burstDamageA *= 1.0 + dominance * 0.42;
+  }
+
+  // 巨大刃展開・ターボ加速の攻撃力ボーナスをバーストにも反映
+  burstDamageB *= modA.attackMultiplier;
+  burstDamageA *= modB.attackMultiplier;
+
   // 空中打ち上げホップ速度の算出
-  // 通常アッパーでは壁より低く(0.45〜0.78)浮いてローアングルが映え、X-DASH・ジャストリコイル等の超強打時のみ稀に壁越え高度(>1.08)へ！
+  // 通常アッパーでは壁より低く(0.45〜0.78)浮いてローアングルが映え、X-DASH・ジャスト反撃等の超強打時のみ稀に壁越え高度(>1.08)へ！
   let launchAirVelA = 0;
   let launchAirVelB = 0;
   if (kind === 'upper' && upperSide) {
@@ -361,12 +405,13 @@ function computeMicroImpact(
     launchAirVelB = 0;
   }
 
-  // ギミック軽減・カウンター＆X-DASH追加バーストを反映
+  // ギミック軽減・カウンター＆X-DASH追加バーストを反映（低回転後半は追加バーストも抑える）
+  const extraGate = Math.max(0, Math.min(1, (spinSum - 44) / 36));
   burstDamageA =
-    (burstDamageA + recoilExtraBurstOnA + xDashExtraBurstOnA) *
+    (burstDamageA + (recoilExtraBurstOnA + xDashExtraBurstOnA) * extraGate) *
     modA.incomingBurstMultiplier;
   burstDamageB =
-    (burstDamageB + recoilExtraBurstOnB + xDashExtraBurstOnB) *
+    (burstDamageB + (recoilExtraBurstOnB + xDashExtraBurstOnB) * extraGate) *
     modB.incomingBurstMultiplier;
 
   const deltaTiltVelA: Vec2 = { x: -nx * tiltMagA, z: -nz * tiltMagA };

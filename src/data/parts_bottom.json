@@ -1,47 +1,62 @@
 [
   {
     "id": "bottom_flat_mode",
-    "name": "X-Flat Shift",
+    "name": "Wide Flat",
     "modelPath": "models/bottom_flat_mode.glb",
-    "friction": 0.68,
-    "recovery": 0.92,
-    "staminaDrain": 1.12,
-    "gimmickId": "mode_change"
+    "tipWidth": "wide",
+    "tipMaterial": "pom",
+    "friction": 0.72,
+    "grip": 0.62,
+    "recovery": 0.94,
+    "staminaDrain": 1.08,
+    "gimmickId": "none"
   },
   {
     "id": "bottom_sharp_bearing",
-    "name": "Orbit Needle",
+    "name": "Metal Needle",
     "modelPath": "models/bottom_sharp_bearing.glb",
-    "friction": 0.32,
-    "recovery": 1.04,
-    "staminaDrain": 0.82,
-    "gimmickId": "bearing_guard"
+    "tipWidth": "thin",
+    "tipMaterial": "metal",
+    "friction": 0.24,
+    "grip": 0.34,
+    "recovery": 1.12,
+    "staminaDrain": 0.76,
+    "gimmickId": "none"
   },
   {
     "id": "bottom_wide_anchor",
-    "name": "Anchor Wide",
+    "name": "Rubber Defense",
     "modelPath": "models/bottom_wide_anchor.glb",
-    "friction": 0.48,
-    "recovery": 1.26,
-    "staminaDrain": 0.94,
-    "gimmickId": "anchor_lock"
+    "tipWidth": "medium",
+    "tipMaterial": "rubber",
+    "friction": 0.46,
+    "grip": 0.96,
+    "recovery": 1.32,
+    "staminaDrain": 0.98,
+    "gimmickId": "none"
   },
   {
     "id": "bottom_rush_gear",
-    "name": "Rush Cyclone",
+    "name": "Rubber Flat",
     "modelPath": "models/bottom_rush_gear.glb",
-    "friction": 0.78,
-    "recovery": 0.88,
-    "staminaDrain": 1.18,
-    "gimmickId": "mode_change"
+    "tipWidth": "wide",
+    "tipMaterial": "rubber",
+    "friction": 0.88,
+    "grip": 1.00,
+    "recovery": 1.05,
+    "staminaDrain": 1.24,
+    "gimmickId": "none"
   },
   {
     "id": "bottom_ball_eternal",
-    "name": "Eternal Ball",
+    "name": "POM Ball",
     "modelPath": "models/bottom_ball_eternal.glb",
-    "friction": 0.24,
-    "recovery": 1.18,
-    "staminaDrain": 0.72,
-    "gimmickId": "bearing_guard"
+    "tipWidth": "thin",
+    "tipMaterial": "pom",
+    "friction": 0.20,
+    "grip": 0.45,
+    "recovery": 1.26,
+    "staminaDrain": 0.70,
+    "gimmickId": "none"
   }
 ]

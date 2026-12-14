@@ -148,13 +148,18 @@ function createBeyState(
   return {
     id,
     radius: meanRadius,
-    mass: loadout.top.mass,
-    inertia: loadout.top.inertia,
+    // 中段パーツの重量・持久ボーナスをベイ全体の物理性能へ直接反映
+    mass: Math.max(0.7, loadout.top.mass + loadout.mid.massBonus),
+    inertia: Math.max(0.7, loadout.top.inertia + loadout.mid.inertiaBonus),
     friction: loadout.bottom.friction,
+    grip: loadout.bottom.grip,
+    tipWidth: loadout.bottom.tipWidth,
+    tipMaterial: loadout.bottom.tipMaterial,
     recovery: loadout.bottom.recovery,
     staminaDrain: loadout.bottom.staminaDrain,
     burstResistance: loadout.mid.burstResistance,
     heightOffset: loadout.mid.heightOffset,
+    heightLabel: loadout.mid.heightLabel,
     spinDir: shoot.spinDir,
     profile: loadout.top.profile,
     modelPaths: {
@@ -460,17 +465,18 @@ export class MacroEngine {
   }
 
   /**
-   * プレイヤーからの任意ギミック発動（1試合1回限定・発動時は追従カメラ発動！）
+   * プレイヤーからの中段スキル発動（1試合1回限定・発動時はスロー＋追従カメラ発動！）
    */
   public triggerPlayerGimmick(slot: GimmickSlot): boolean {
-    if (this.state.phase !== 'running') return false;
+    if (this.state.phase !== 'running' || slot !== 'mid') return false;
     const isSlow = this.microEngine.getCameraFocus().active;
     const ok = tryActivateGimmick(
       this.state.beys[0],
-      slot,
+      'mid',
       isSlow,
       this.state.elapsed,
       this.state.recentGimmicks,
+      this.state.beys[1].pos,
     );
     if (ok) {
       this.skillCamTimer = SKILL_CAM_DURATION_SEC;
@@ -630,6 +636,7 @@ export class MacroEngine {
     const prevGimmickLen = this.state.recentGimmicks.length;
     evaluateCpuGimmickAI(
       this.state.beys[1],
+      this.state.beys[0].pos,
       this.microEngine.getCameraFocus().active,
       this.state.elapsed,
       this.state.recentGimmicks,
@@ -761,17 +768,21 @@ export class MacroEngine {
     const effRecovery = bey.recovery * mods.recoveryMultiplier;
     const effStaminaDrain = bey.staminaDrain * mods.staminaDrainMultiplier;
 
-    // 2. 回転＋軸先摩擦＋傾きによる接線推進力（水平なら中央安定、傾くほど外周へ暴れる）
+    // 2. 回転＋軸先の太さ(friction)＋傾きによる接線推進力
+    // 太軸(高friction)は外周まで暴れて動き回り、細軸(低friction)は中央皿でピタッと安定！
     const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
     const spinFactor = Math.min(1, bey.omega / INITIAL_OMEGA);
+    const widthMoveScale =
+      bey.tipWidth === 'wide' ? 1.24 : bey.tipWidth === 'thin' ? 0.62 : 0.95;
 
-    const driveStrength = effFriction * spinFactor * (0.28 + tiltMag * 9.2);
+    const driveStrength =
+      effFriction * widthMoveScale * spinFactor * (0.28 + tiltMag * 9.5);
     ax += tx * driveStrength;
     az += tz * driveStrength;
 
-    // 歳差傾きによる花びら軌道のうねり（外周と中央を往復して激しい交差衝突を生む）
+    // 歳差傾きによる花びら軌道のうねり（太軸ほど大きく動き、細軸ほど中央に収束）
     if (tiltMag > 1e-4) {
-      const precessDrive = effFriction * spinFactor * 8.8;
+      const precessDrive = effFriction * widthMoveScale * spinFactor * 8.8;
       ax += -bey.tilt.z * bey.spinDir * precessDrive;
       az += bey.tilt.x * bey.spinDir * precessDrive;
     }
@@ -841,12 +852,15 @@ export class MacroEngine {
         bey.xDashPhase = 'none';
       }
     } else {
-      // 通常時（非 X-DASH）：通常のすり鉢推進＋減衰
+      // 通常時（非 X-DASH）：軸先素材の滑りにくさ(grip)が吹っ飛びブレーキ＆踏ん張りに直結！
       const speed = Math.hypot(bey.vel.x, bey.vel.z);
+      const gripKnockbackBrake =
+        bey.knockbackTimer > 0 ? bey.grip * 1.48 : bey.grip * 0.14;
       const linearDrag =
-        0.32 +
-        effFriction * 0.22 +
-        mods.anchorBrakeDrag +
+        0.26 +
+        effFriction * 0.18 +
+        gripKnockbackBrake +
+        mods.guardBrakeDrag +
         (bey.isScraping ? 1.8 : 0);
       const quadDrag = 0.015 * speed;
       const totalDrag = linearDrag + quadDrag;

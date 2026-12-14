@@ -26,17 +26,29 @@ const PART_SHORT_TAG: Record<
   top_valkyrie: { title: 'VALKYRIE', sub: '4枚二段連撃', accent: '#e11d48' },
   top_phoenix: { title: 'PHOENIX', sub: '6枚高慣性翼', accent: '#f97316' },
   top_cerberus: { title: 'CERBERUS', sub: '2枚超重打撃', accent: '#22c55e' },
-  mid_low_spring: { title: 'RECOIL-60', sub: '低重心バネ', accent: '#38bdf8' },
-  mid_std_ring: { title: 'FREE-70', sub: 'フリー回転', accent: '#10b981' },
-  mid_high_wing: { title: 'WING-80', sub: '展開ウイング', accent: '#f97316' },
-  mid_ultra_low: { title: 'ZERO-55', sub: '超低アンダー', accent: '#f43f5e' },
-  mid_heavy_guard: { title: 'FORT-75', sub: '超バースト耐性', accent: '#a855f7' },
-  bottom_flat_mode: { title: 'X-FLAT', sub: '16歯モード切替', accent: '#38bdf8' },
-  bottom_sharp_bearing: { title: 'NEEDLE', sub: '露出ベアリング', accent: '#10b981' },
-  bottom_wide_anchor: { title: 'ANCHOR', sub: '6爪場外耐性', accent: '#f97316' },
-  bottom_rush_gear: { title: 'CYCLONE', sub: '10歯超加速', accent: '#e11d48' },
-  bottom_ball_eternal: { title: 'ETERNAL', sub: '球面究極持久', accent: '#f59e0b' },
+  mid_ultra_low: { title: '超低 55', sub: 'ターボ加速', accent: '#f43f5e' },
+  mid_low_spring: { title: '低 60', sub: '反撃カウンター', accent: '#38bdf8' },
+  mid_std_ring: { title: '中 70・持久', sub: '鉄壁ガード', accent: '#10b981' },
+  mid_heavy_guard: { title: '重 75・重量', sub: '鉄壁ガード', accent: '#a855f7' },
+  mid_high_wing: { title: '超高 85', sub: '巨大刃展開', accent: '#f97316' },
+  bottom_flat_mode: { title: 'WIDE FLAT', sub: '太軸・動き回る', accent: '#38bdf8' },
+  bottom_rush_gear: { title: 'RUBBER FLAT', sub: '太ラバー・高密着', accent: '#e11d48' },
+  bottom_wide_anchor: { title: 'RUBBER DEF', sub: 'ラバー・滑りにくい', accent: '#f97316' },
+  bottom_sharp_bearing: { title: 'METAL NEEDLE', sub: '細メタル・安定', accent: '#10b981' },
+  bottom_ball_eternal: { title: 'POM BALL', sub: '細球・究極持久', accent: '#f59e0b' },
 };
+
+const TIP_WIDTH_JA = {
+  wide: '太軸',
+  medium: '中軸',
+  thin: '細軸',
+} as const;
+
+const TIP_MATERIAL_JA = {
+  rubber: 'ラバー',
+  pom: 'POM',
+  metal: 'メタル',
+} as const;
 
 function computeStatsPercent(selection: LoadoutSelection): {
   atk: number;
@@ -48,18 +60,26 @@ function computeStatsPercent(selection: LoadoutSelection): {
   const maxR = Math.max(...top.profile.radius);
   const minR = Math.min(...top.profile.radius);
   const jagged = maxR - minR;
+  const totalMass = top.mass + mid.massBonus;
+  const totalInertia = top.inertia + mid.inertiaBonus;
 
   const atk = Math.round(
-    Math.min(100, Math.max(30, 38 + jagged * 240 + bottom.friction * 48)),
+    Math.min(100, Math.max(28, 34 + jagged * 220 + bottom.friction * 46)),
   );
   const def = Math.round(
-    Math.min(100, Math.max(30, 32 + top.mass * 22 + bottom.recovery * 32)),
+    Math.min(
+      100,
+      Math.max(28, 22 + totalMass * 22 + bottom.grip * 28 + bottom.recovery * 18),
+    ),
   );
   const sta = Math.round(
-    Math.min(100, Math.max(30, 26 + top.inertia * 38 + (1.35 - bottom.staminaDrain) * 75)),
+    Math.min(
+      100,
+      Math.max(28, 22 + totalInertia * 36 + (1.36 - bottom.staminaDrain) * 70),
+    ),
   );
   const bst = Math.round(
-    Math.min(100, Math.max(35, ((mid.burstResistance - 70) / 45) * 100)),
+    Math.min(100, Math.max(30, ((mid.burstResistance - 75) / 50) * 100)),
   );
 
   return { atk, def, sta, bst };
@@ -245,9 +265,10 @@ export class CustomizeOverlay {
     this.statBars.bst.style.transform = `scaleX(${(stats.bst / 100).toFixed(2)})`;
 
     const loadout = resolveLoadout(this.selection);
-    const midName = GIMMICK_META[loadout.mid.gimmickId].shortLabel;
-    const botName = GIMMICK_META[loadout.bottom.gimmickId].shortLabel;
-    this.gimmickLine.textContent = `${midName} / ${botName}`;
+    const midSkill = GIMMICK_META[loadout.mid.gimmickId].nameJa;
+    const widthJa = TIP_WIDTH_JA[loadout.bottom.tipWidth];
+    const matJa = TIP_MATERIAL_JA[loadout.bottom.tipMaterial];
+    this.gimmickLine.textContent = `高さ${loadout.mid.heightLabel}・${midSkill}・${widthJa}${matJa}`;
   }
 
   private mustQuery<T extends Element>(selector: string): T {

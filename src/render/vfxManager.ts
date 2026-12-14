@@ -288,12 +288,16 @@ export class VfxManager {
     for (const ev of events) {
       const mainHex = ev.isJust
         ? 0xffd166
-        : ev.slot === 'mid'
-          ? 0xf472b6
-          : 0x38bdf8;
-      this.spawnRing(ev.pos, mainHex, 0.42, 0.65, ev.isJust ? 4.4 : 3.4);
-      this.spawnRing(ev.pos, 0xffffff, 0.28, 0.35, 2.2);
-      this.spawnSparkBurst(ev.pos, mainHex, 0xffffff, ev.isJust ? 28 : 18, 5.2, 4.0);
+        : ev.gimmickId === 'overdrive'
+          ? 0x38bdf8
+          : ev.gimmickId === 'iron_guard'
+            ? 0x10b981
+            : ev.gimmickId === 'wing_slash'
+              ? 0xf97316
+              : 0xd946ef;
+      this.spawnRing(ev.pos, mainHex, 0.42, 0.65, ev.isJust ? 4.4 : 3.6);
+      this.spawnRing(ev.pos, 0xffffff, 0.28, 0.35, 2.3);
+      this.spawnSparkBurst(ev.pos, mainHex, 0xffffff, ev.isJust ? 30 : 20, 5.4, 4.2);
     }
   }
 

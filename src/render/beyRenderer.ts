@@ -32,12 +32,21 @@ const BOTTOM_CONNECT_Y = 0.21;
 /** 上段パーツの噛み合い沈み込み（隙間ゼロ化） */
 const TOP_SEAT_OVERLAP = 0.015;
 
+/**
+ * 中段パーツごとの高さ差を視覚的にも明確に反映する（55超低 〜 85超高でハッキリ背丈が変わる）
+ */
 function getMidStackHeight(heightOffset: number): number {
-  if (heightOffset <= 0.75) return 0.12;
-  if (heightOffset <= 0.85) return 0.14;
-  if (heightOffset <= 0.97) return 0.19;
-  if (heightOffset <= 1.10) return 0.20;
-  return 0.27;
+  if (heightOffset <= 0.73) return 0.11;
+  if (heightOffset <= 0.85) return 0.15;
+  if (heightOffset <= 0.97) return 0.21;
+  if (heightOffset <= 1.10) return 0.23;
+  return 0.34;
+}
+
+function getMidVerticalScale(heightOffset: number): number {
+  if (heightOffset >= 1.2) return 1.22;
+  if (heightOffset <= 0.73) return 0.92;
+  return 1.0;
 }
 
 interface LauncherRig {
@@ -398,8 +407,13 @@ export class BeyRenderer {
 
         // 選択中の層をわずかに拡大ハイライト
         const hi = displayMode === 'customize' ? 1.08 : 1.0;
+        const midYScale = getMidVerticalScale(bey.heightOffset);
         visual.topGroup.scale.setScalar(highlightLayer === 'top' ? hi : 1.0);
-        visual.midGroup.scale.setScalar(highlightLayer === 'mid' ? hi : 1.0);
+        visual.midGroup.scale.set(
+          highlightLayer === 'mid' ? hi : 1.0,
+          (highlightLayer === 'mid' ? hi : 1.0) * midYScale,
+          highlightLayer === 'mid' ? hi : 1.0,
+        );
         visual.tipGroup.scale.setScalar(highlightLayer === 'bottom' ? hi : 1.0);
         continue;
       }
@@ -502,8 +516,9 @@ export class BeyRenderer {
       visual.tipGroup.rotation.set(0, 0, 0);
       visual.midGroup.position.set(0, BOTTOM_CONNECT_Y, 0);
       visual.midGroup.rotation.set(0, 0, 0);
-      // ウイング展開ギミック発動時は中段を水平方向にダイナミック展開！
-      visual.midGroup.scale.set(bey.visualWingScale, 1.0, bey.visualWingScale);
+      // 巨大刃展開（wing_slash）時は水平展開＋中段高さに応じた縦スケール反映
+      const midYScale = getMidVerticalScale(bey.heightOffset);
+      visual.midGroup.scale.set(bey.visualWingScale, midYScale, bey.visualWingScale);
       visual.topGroup.position.set(0, topSeatY, 0);
       visual.topGroup.rotation.set(0, 0, 0);
 
