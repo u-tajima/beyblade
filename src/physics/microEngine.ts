@@ -538,8 +538,9 @@ export class MicroEngine {
     if (this.phase === 'hitstop') return 0;
     if (this.phase === 'approach') return MICRO_SLOW_TIME_SCALE;
     if (this.phase === 'followthrough') {
-      const t = Math.min(1, this.phaseTimerRealSec / 0.28);
-      return MICRO_SLOW_TIME_SCALE + (1 - MICRO_SLOW_TIME_SCALE) * (t * t);
+      // カメラが先に俯瞰へ戻り切るまで余韻スローを残し、戻り中に展開を見逃さない
+      const t = Math.min(1, this.phaseTimerRealSec / 0.36);
+      return MICRO_SLOW_TIME_SCALE + (1 - MICRO_SLOW_TIME_SCALE) * (t * t * t);
     }
     return 1.0;
   }
@@ -618,17 +619,18 @@ export class MicroEngine {
     } else if (this.phase === 'followthrough') {
       this.phaseTimerRealSec += rawDt;
       this.updateFocusFromBeys(a, b);
-      const t = Math.min(1, this.phaseTimerRealSec / 0.34);
-      this.zoomWeight = Math.max(0, 1 - t);
+      // ズームは 0.20s でスパッと俯瞰へ戻し、スロー余韻は 0.36s まで残して展開を見逃さない
+      const zoomT = Math.min(1, this.phaseTimerRealSec / 0.20);
+      this.zoomWeight = Math.max(0, 1 - zoomT);
 
-      if (this.phaseTimerRealSec >= 0.34) {
+      if (this.phaseTimerRealSec >= 0.36) {
         this.phase = 'idle';
         this.phaseTimerRealSec = 0;
         this.zoomWeight = 0;
         this.cooldownPhysicsSec = MICRO_COOLDOWN_SEC;
       }
     } else {
-      this.zoomWeight = Math.max(0, this.zoomWeight - rawDt * 4.5);
+      this.zoomWeight = Math.max(0, this.zoomWeight - rawDt * 8.0);
     }
   }
 

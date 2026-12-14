@@ -269,6 +269,7 @@ export class MacroEngine {
   private pendingFinishTimer = -1;
   private skillCamTimer = 0;
   private skillCamTargetId: BeyId | null = null;
+  private smoothedTimeScale = 1.0;
 
   private cpuRivalIndex = 0;
   private cpuSelection: LoadoutSelection;
@@ -299,6 +300,7 @@ export class MacroEngine {
     this.pendingFinishTimer = -1;
     this.skillCamTimer = 0;
     this.skillCamTargetId = null;
+    this.smoothedTimeScale = 1.0;
     this.microEngine.reset();
     this.state = this.buildReadyState(playerTiltDeg, playerSelection);
   }
@@ -330,6 +332,7 @@ export class MacroEngine {
     this.pendingFinishTimer = -1;
     this.skillCamTimer = 0;
     this.skillCamTargetId = null;
+    this.smoothedTimeScale = 1.0;
     this.microEngine.reset();
 
     const cpuTiltDeg = 4 + Math.random() * 10;
@@ -447,9 +450,21 @@ export class MacroEngine {
       return;
     }
 
-    // カメラが動く演出（衝突スロー・空中浮きローアングル・技発動追従）ではすべてスローモーションを適用
+    // カメラが動く演出（衝突スロー・空中浮きローアングル・技発動追従）ではすべてスローモーションを適用。
+    // スロー終了時はカメラが俯瞰へ戻る約 0.28s のあいだ滑らかに加速復帰させ、戻り中の展開見逃しを防止！
     const preCue = this.computeDynamicCameraCue();
-    const timeScale = this.computeEffectiveTimeScale(preCue);
+    const rawTargetScale = this.computeEffectiveTimeScale(preCue);
+    if (rawTargetScale <= this.smoothedTimeScale) {
+      // スロー／ヒットストップ突入は即座に反映
+      this.smoothedTimeScale = rawTargetScale;
+    } else {
+      // 通常速度への復帰はカメラ戻りに合わせて滑らかにランプアップ（約 0.28s）
+      this.smoothedTimeScale = Math.min(
+        rawTargetScale,
+        this.smoothedTimeScale + clampedDt * 2.8,
+      );
+    }
+    const timeScale = this.smoothedTimeScale;
     this.state.effectiveTimeScale = timeScale;
     this.accumulator += clampedDt * timeScale;
 
@@ -469,9 +484,11 @@ export class MacroEngine {
 
     this.state.micro = this.microEngine.getCameraFocus();
     this.state.cameraCue = this.computeDynamicCameraCue();
-    this.state.effectiveTimeScale = this.computeEffectiveTimeScale(
-      this.state.cameraCue,
-    );
+    const postScale = this.computeEffectiveTimeScale(this.state.cameraCue);
+    if (postScale < this.smoothedTimeScale) {
+      this.smoothedTimeScale = postScale;
+    }
+    this.state.effectiveTimeScale = this.smoothedTimeScale;
   }
 
   private computeEffectiveTimeScale(cue: DynamicCameraCue): number {
