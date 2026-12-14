@@ -75,6 +75,8 @@ export interface ShootParams {
   spawnPos?: Vec2;
   /** 任意射出方向ベクトル（正規化済み、ドラッグ方向から算出） */
   launchDir?: Vec2;
+  /** 射出タイミング＆速度成功度による角速度ボーナス倍率（0 〜 0.03 = 最大 +3%） */
+  omegaBonusRatio?: number;
 }
 
 export interface GimmickSlotState {

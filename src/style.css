@@ -335,6 +335,181 @@ body {
   pointer-events: none;
 }
 
+.drag-chevrons {
+  animation: chevronBounce 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes chevronBounce {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* シュート成功度に応じたアニメ風ダイナミック・カットイン */
+.shoot-cutin {
+  position: fixed;
+  left: -6vw;
+  right: -6vw;
+  top: 24%;
+  z-index: 16;
+  pointer-events: none;
+  transform: rotate(-4.5deg);
+  overflow: hidden;
+}
+
+.shoot-cutin-speedlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.16) 0px,
+    rgba(255, 255, 255, 0.16) 14px,
+    transparent 14px,
+    transparent 34px
+  );
+  opacity: 0.45;
+  animation: cutinLines 0.35s linear infinite;
+}
+
+@keyframes cutinLines {
+  from {
+    transform: translateX(-34px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.shoot-cutin-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 26px;
+  border-top: 2px solid #fef08a;
+  border-bottom: 2px solid #38bdf8;
+  background: linear-gradient(
+    90deg,
+    rgba(12, 24, 48, 0.12) 0%,
+    rgba(14, 116, 144, 0.92) 22%,
+    rgba(217, 119, 6, 0.94) 55%,
+    rgba(14, 116, 144, 0.92) 82%,
+    rgba(12, 24, 48, 0.12) 100%
+  );
+  box-shadow: 0 0 28px rgba(245, 158, 11, 0.55);
+}
+
+.shoot-cutin[data-rank='A'] .shoot-cutin-bar {
+  border-top-color: #7dd3fc;
+  border-bottom-color: #38bdf8;
+  background: linear-gradient(
+    90deg,
+    rgba(8, 18, 38, 0.1) 0%,
+    rgba(3, 105, 161, 0.92) 24%,
+    rgba(14, 165, 233, 0.94) 54%,
+    rgba(3, 105, 161, 0.92) 82%,
+    rgba(8, 18, 38, 0.1) 100%
+  );
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.52);
+}
+
+.shoot-cutin[data-rank='B'] .shoot-cutin-bar {
+  padding: 9px 22px;
+  border-top-color: rgba(125, 211, 252, 0.8);
+  border-bottom-color: rgba(56, 189, 248, 0.7);
+  background: linear-gradient(
+    90deg,
+    rgba(10, 18, 36, 0.1) 0%,
+    rgba(15, 23, 42, 0.9) 25%,
+    rgba(30, 58, 138, 0.92) 55%,
+    rgba(15, 23, 42, 0.9) 82%,
+    rgba(10, 18, 36, 0.1) 100%
+  );
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+}
+
+.shoot-cutin.active .shoot-cutin-bar {
+  animation: cutinSlash 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes cutinSlash {
+  0% {
+    transform: translateX(-75%) scaleY(0.45);
+    opacity: 0;
+  }
+  16% {
+    transform: translateX(0%) scaleY(1.06);
+    opacity: 1;
+  }
+  74% {
+    transform: translateX(2%) scaleY(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(72%) scaleY(0.5);
+    opacity: 0;
+  }
+}
+
+.shoot-cutin-emblem {
+  color: #fef08a;
+  filter: drop-shadow(0 0 10px rgba(254, 240, 138, 0.85));
+}
+
+.shoot-cutin[data-rank='A'] .shoot-cutin-emblem,
+.shoot-cutin[data-rank='B'] .shoot-cutin-emblem {
+  color: #e0f2fe;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.85));
+}
+
+.shoot-cutin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shoot-cutin-toprow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shoot-cutin-rank {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #fef08a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.shoot-cutin-spin {
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(254, 240, 138, 0.75);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #fef08a;
+}
+
+.shoot-cutin-title {
+  font-size: 21px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+
+.shoot-cutin[data-rank='B'] .shoot-cutin-title {
+  font-size: 18px;
+}
+
 .shoot-cue {
   position: fixed;
   inset: 0;
@@ -357,7 +532,8 @@ body {
 }
 
 .shoot-cue[data-stage='go'] .shoot-cue-main {
-  font-size: 78px;
+  font-size: 62px;
+  letter-spacing: 0.06em;
   color: #7dd3fc;
   text-shadow: 0 0 28px rgba(14, 165, 233, 0.95), 0 4px 16px rgba(0, 0, 0, 0.8);
 }

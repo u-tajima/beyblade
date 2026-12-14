@@ -15,6 +15,14 @@ export interface ShootSequenceVisual {
   dropProgress: number;
   /** 0..1 カウントダウン蓄積率（回転演出用） */
   chargeRatio: number;
+  /** 0..1 ランチャー紐の引き抜き量（ドラッグ連動） */
+  pullProgress: number;
+  /** ランチャー紐の引き方向（XZ平面、デフォルト {x:0, z:1} = 画面下方向） */
+  pullDir: { x: number; z: number };
+  /** 発射直後のランチャー上空退場タイマー（0 = 非表示, >0 = 退場演出中） */
+  launcherExitProgress: number;
+  /** 発射時の最終ドロップ地点（退場演出用） */
+  lastLaunchPoint: Vec3;
   /** ドラッグ中の射出プレビュー */
   dragPreview: { x: number; z: number; tiltRad: number; powerRatio: number } | null;
 }
@@ -30,6 +38,13 @@ function getMidStackHeight(heightOffset: number): number {
   if (heightOffset <= 0.97) return 0.19;
   if (heightOffset <= 1.10) return 0.20;
   return 0.27;
+}
+
+interface LauncherRig {
+  readonly root: THREE.Group;
+  readonly gearCore: THREE.Mesh;
+  readonly cordMesh: THREE.Mesh;
+  readonly handleGroup: THREE.Group;
 }
 
 interface BeyVisual {
@@ -99,6 +114,8 @@ export class BeyRenderer {
   private readonly reticleOuter: THREE.Mesh;
   private readonly reticleInner: THREE.Mesh;
   private readonly reticleBeam: THREE.Mesh;
+  private readonly playerLauncher: LauncherRig;
+  private readonly cpuLauncher: LauncherRig;
   private showcaseAngle = 0;
 
   constructor(scene: THREE.Scene) {
@@ -169,7 +186,125 @@ export class BeyRenderer {
     this.disposableGeometries.push(outerGeom, innerGeom, beamGeom);
     this.disposableMaterials.push(outerMat, innerMat, beamMat);
 
+    // 本家風の3D射出機（ランチャー）＋ワインダー紐＋T字プルハンドル（プレイヤー／CPU 各1基）
+    this.playerLauncher = this.createLauncherRig(0x38bdf8);
+    this.cpuLauncher = this.createLauncherRig(0xfb7185);
+    this.scene.add(this.playerLauncher.root);
+    this.scene.add(this.cpuLauncher.root);
+
     this.preloadAllParts();
+  }
+
+  private createLauncherRig(accentColor: number): LauncherRig {
+    const root = new THREE.Group();
+    root.visible = false;
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x162238,
+      roughness: 0.34,
+      metalness: 0.68,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: accentColor,
+      emissive: accentColor,
+      emissiveIntensity: 0.72,
+      roughness: 0.22,
+      metalness: 0.35,
+    });
+    const cordMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
+      metalness: 0.2,
+    });
+    this.disposableMaterials.push(bodyMat, trimMat, accentMat, cordMat);
+
+    // 1. ランチャーメインハウジング（8角形メカ筐体）
+    const bodyGeom = new THREE.CylinderGeometry(0.68, 0.74, 0.32, 8);
+    const bodyMesh = new THREE.Mesh(bodyGeom, bodyMat);
+    bodyMesh.position.y = 0.24;
+    root.add(bodyMesh);
+
+    // 上部ベゼル＆発光インジケーターリング
+    const bezelGeom = new THREE.RingGeometry(0.32, 0.56, 24);
+    bezelGeom.rotateX(-Math.PI / 2);
+    const bezelMesh = new THREE.Mesh(bezelGeom, accentMat);
+    bezelMesh.position.y = 0.41;
+    root.add(bezelMesh);
+
+    // 左右グリップ翼（本家ランチャーの握り手シルエット）
+    const wingGeom = new THREE.BoxGeometry(0.46, 0.22, 0.36);
+    const wingL = new THREE.Mesh(wingGeom, bodyMat);
+    wingL.position.set(-0.78, 0.25, 0);
+    wingL.rotation.z = 0.14;
+    const wingR = new THREE.Mesh(wingGeom, bodyMat);
+    wingR.position.set(0.78, 0.25, 0);
+    wingR.rotation.z = -0.14;
+    root.add(wingL, wingR);
+
+    // 中央の回転ギヤコア（紐を引くほど高速回転）
+    const gearGeom = new THREE.CylinderGeometry(0.30, 0.30, 0.12, 10);
+    const gearCore = new THREE.Mesh(gearGeom, trimMat);
+    gearCore.position.y = 0.43;
+    root.add(gearCore);
+
+    // 下向きプロング爪（2本：ベイ上面ランチャーフックをホールド）
+    const prongGeom = new THREE.BoxGeometry(0.08, 0.24, 0.14);
+    const prongL = new THREE.Mesh(prongGeom, trimMat);
+    prongL.position.set(-0.26, -0.02, 0);
+    const prongR = new THREE.Mesh(prongGeom, trimMat);
+    prongR.position.set(0.26, -0.02, 0);
+    root.add(prongL, prongR);
+
+    // 紐出口ノズル（手前 +Z 側）
+    const nozzleGeom = new THREE.BoxGeometry(0.24, 0.18, 0.26);
+    const nozzle = new THREE.Mesh(nozzleGeom, trimMat);
+    nozzle.position.set(0, 0.22, 0.72);
+    root.add(nozzle);
+
+    // 2. 伸びる3Dワインダー紐（単位長さ1.0を Z 軸方向へ配置し scale.z で伸縮）
+    const cordGeom = new THREE.CylinderGeometry(0.036, 0.036, 1.0, 8);
+    cordGeom.rotateX(Math.PI / 2);
+    cordGeom.translate(0, 0, 0.5);
+    const cordMesh = new THREE.Mesh(cordGeom, cordMat);
+    cordMesh.position.set(0, 0.22, 0.78);
+    root.add(cordMesh);
+
+    // 3. 本家風 T字プルハンドル（指を掛けて下に引くグリップ）
+    const handleGroup = new THREE.Group();
+    const stemGeom = new THREE.BoxGeometry(0.14, 0.12, 0.22);
+    const stem = new THREE.Mesh(stemGeom, bodyMat);
+    const barGeom = new THREE.BoxGeometry(0.76, 0.14, 0.16);
+    const bar = new THREE.Mesh(barGeom, accentMat);
+    bar.position.z = 0.16;
+    const ringGeom = new THREE.TorusGeometry(0.14, 0.038, 8, 18);
+    ringGeom.rotateX(Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeom, trimMat);
+    ring.position.z = 0.28;
+    handleGroup.add(stem, bar, ring);
+    handleGroup.position.set(0, 0.22, 1.35);
+    root.add(handleGroup);
+
+    this.disposableGeometries.push(
+      bodyGeom,
+      bezelGeom,
+      wingGeom,
+      gearGeom,
+      prongGeom,
+      nozzleGeom,
+      cordGeom,
+      stemGeom,
+      barGeom,
+      ringGeom,
+    );
+
+    return { root, gearCore, cordMesh, handleGroup };
   }
 
   /**
@@ -299,7 +434,7 @@ export class BeyRenderer {
       const midStackH = getMidStackHeight(bey.heightOffset);
       const topSeatY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
 
-      // シュート待機中の「3-2-1 ホバリング → GO! 落下着地 → ドラッグ傾き反映」
+      // シュート待機中の「3-2-1 ランチャーホバリング → GO.... 落下着地 → 紐引き抜き傾き反映」
       if (phase === 'ready' && shootVisual.stage !== 'idle') {
         const hoverHeight = 2.05;
         const dropEase =
@@ -316,13 +451,10 @@ export class BeyRenderer {
           targetZ = shootVisual.dropPoint.z;
           groundY = shootVisual.dropPoint.y;
         } else {
-          // CPU はプレイヤーの対角位置へホバリング＆同期落下
-          const pa = Math.atan2(shootVisual.dropPoint.z, shootVisual.dropPoint.x);
-          const ca = pa + Math.PI;
-          const cr = 2.25;
-          targetX = Math.cos(ca) * cr;
-          targetZ = Math.sin(ca) * cr;
-          groundY = getStadiumHeight(cr);
+          // CPU は物理エンジンが自由に選んだ射出地点の上空からホバリング＆同期落下
+          targetX = bey.pos.x;
+          targetZ = bey.pos.z;
+          groundY = getStadiumHeight(Math.hypot(targetX, targetZ));
         }
 
         visual.root.position.set(targetX, groundY + yLift, targetZ);
@@ -390,7 +522,8 @@ export class BeyRenderer {
       }
     }
 
-    // ターゲットレティクルとドラッグ射出ラインの更新
+    // ターゲットレティクル・3Dランチャー＆紐・ドラッグ射出ラインの更新
+    const cpuBey = beys[1];
     if (displayMode === 'battle' && phase === 'ready' && shootVisual.stage !== 'idle') {
       const dp = shootVisual.dropPoint;
       this.reticleGroup.visible = true;
@@ -404,6 +537,37 @@ export class BeyRenderer {
       this.reticleOuter.rotation.z += rawDt * 2.4;
       this.reticleInner.rotation.z -= rawDt * 3.8;
       this.reticleBeam.visible = shootVisual.stage === 'countdown';
+
+      // プレイヤー3Dランチャー＆紐の更新
+      this.playerLauncher.root.visible = true;
+      const launcherY = dp.y + (shootVisual.stage === 'countdown' ? 2.52 : 2.38);
+      this.playerLauncher.root.position.set(dp.x, launcherY, dp.z);
+
+      // 紐の方向に合わせてランチャーをわずかに回転
+      const pullYaw = Math.atan2(shootVisual.pullDir.x, shootVisual.pullDir.z);
+      this.playerLauncher.root.rotation.y = pullYaw * 0.45;
+
+      // GO.... の間は T字ハンドルが手前へ脈動して「下へ引け！」を強烈に暗示
+      const invitePulse =
+        shootVisual.stage === 'go' || shootVisual.stage === 'shoot'
+          ? Math.sin(this.showcaseAngle * 14) * 0.16 + 0.22
+          : 0;
+      const cordLen = 0.45 + invitePulse + shootVisual.pullProgress * 2.45;
+      this.playerLauncher.cordMesh.scale.set(1, 1, cordLen);
+      this.playerLauncher.handleGroup.position.set(0, 0.22, 0.78 + cordLen);
+      this.playerLauncher.gearCore.rotation.y -=
+        rawDt * (4.0 + shootVisual.chargeRatio * 10.0 + shootVisual.pullProgress * 28.0);
+
+      // CPU 3Dランチャーも CPU の自由配置スポット上空へ表示
+      const cpuGroundY = getStadiumHeight(Math.hypot(cpuBey.pos.x, cpuBey.pos.z));
+      this.cpuLauncher.root.visible = true;
+      this.cpuLauncher.root.position.set(cpuBey.pos.x, cpuGroundY + 2.48, cpuBey.pos.z);
+      this.cpuLauncher.root.rotation.y = Math.PI;
+      const cpuCordLen =
+        shootVisual.stage === 'shoot' ? 1.85 : shootVisual.stage === 'go' ? 0.85 : 0.42;
+      this.cpuLauncher.cordMesh.scale.set(1, 1, cpuCordLen);
+      this.cpuLauncher.handleGroup.position.set(0, 0.22, 0.78 + cpuCordLen);
+      this.cpuLauncher.gearCore.rotation.y -= rawDt * 12.0;
 
       if (
         (shootVisual.stage === 'go' || shootVisual.stage === 'shoot') &&
@@ -422,9 +586,37 @@ export class BeyRenderer {
       } else {
         this.launchGuideLine.visible = false;
       }
+    } else if (
+      displayMode === 'battle' &&
+      phase === 'running' &&
+      shootVisual.launcherExitProgress > 0 &&
+      shootVisual.launcherExitProgress < 1
+    ) {
+      // 発射直後：紐がシュルッと巻き戻りつつ3Dランチャーが上空へ爽快退場！
+      this.reticleGroup.visible = false;
+      this.launchGuideLine.visible = false;
+      const p = shootVisual.launcherExitProgress;
+      const ease = p * p;
+      const lp = shootVisual.lastLaunchPoint;
+      this.playerLauncher.root.visible = true;
+      this.playerLauncher.root.position.set(lp.x, lp.y + 2.45 + ease * 7.5, lp.z);
+      const retractLen = Math.max(0.25, (1 - p) * 2.2);
+      this.playerLauncher.cordMesh.scale.set(1, 1, retractLen);
+      this.playerLauncher.handleGroup.position.set(0, 0.22, 0.78 + retractLen);
+      this.playerLauncher.gearCore.rotation.y -= rawDt * 32.0;
+
+      this.cpuLauncher.root.visible = true;
+      this.cpuLauncher.root.position.set(
+        this.cpuLauncher.root.position.x,
+        this.cpuLauncher.root.position.y + rawDt * 14.0,
+        this.cpuLauncher.root.position.z,
+      );
+      this.cpuLauncher.cordMesh.scale.set(1, 1, Math.max(0.25, (1 - p) * 1.4));
     } else {
       this.reticleGroup.visible = false;
       this.launchGuideLine.visible = false;
+      this.playerLauncher.root.visible = false;
+      this.cpuLauncher.root.visible = false;
     }
   }
 
@@ -439,6 +631,8 @@ export class BeyRenderer {
     this.visuals.clear();
     this.scene.remove(this.launchGuideLine);
     this.scene.remove(this.reticleGroup);
+    this.scene.remove(this.playerLauncher.root);
+    this.scene.remove(this.cpuLauncher.root);
 
     for (const template of this.templateCache.values()) {
       disposeObjectSubtree(template);

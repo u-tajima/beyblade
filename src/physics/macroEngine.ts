@@ -140,7 +140,9 @@ function createBeyState(
   }
 
   const initialTiltAngle = launchAngle + 0.5;
-  const initialOmega = INITIAL_OMEGA * (0.9 + 0.16 * shoot.power);
+  // 射出タイミング＆引き抜き速度に応じた角速度アップ（仕様通り 0% 〜 最大 +3.0%）
+  const clampedOmegaBonus = Math.max(0, Math.min(0.03, shoot.omegaBonusRatio ?? 0));
+  const initialOmega = INITIAL_OMEGA * (1 + clampedOmegaBonus);
   const meanRadius = computeMeanRadius(loadout.top.profile);
 
   return {
@@ -273,11 +275,68 @@ export class MacroEngine {
 
   private cpuRivalIndex = 0;
   private cpuSelection: LoadoutSelection;
+  private plannedCpuSpawn: { x: number; z: number } = { x: 0, z: -2.4 };
+  private plannedCpuTiltDeg = 10;
 
   constructor() {
     this.microEngine = new MicroEngine();
     this.cpuSelection = getCpuRivalSelection(0);
+    this.rollCpuLaunchPlan();
     this.state = this.buildReadyState(16, getDefaultSelection('player'));
+  }
+
+  /**
+   * CPU が自機のパーツ特性（アタック／バランス／持久・防御）とランダム性に応じて
+   * スタジアム内の好きな射出位置と傾きを自由に決定する
+   */
+  private rollCpuLaunchPlan(avoidPos?: { x: number; z: number }): void {
+    const loadout = resolveLoadout(this.cpuSelection);
+    const friction = loadout.bottom.friction;
+    const minDistFromPlayer = 2.25;
+
+    let minR = 1.5;
+    let maxR = 4.25;
+    let minTilt = 6;
+    let maxTilt = 20;
+
+    if (friction >= 0.55) {
+      // アタック系 CPU：外周 X-LINE や花びら強襲を狙う自由配置
+      minR = 2.95;
+      maxR = 4.65;
+      minTilt = 14;
+      maxTilt = 28;
+    } else if (friction < 0.4) {
+      // 持久・ディフェンス系 CPU：中央寄り〜中盤の自由スポット
+      minR = 1.05;
+      maxR = 2.75;
+      minTilt = 3;
+      maxTilt = 12;
+    }
+
+    let chosenX = 0;
+    let chosenZ = -2.4;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = minR + Math.random() * (maxR - minR);
+      const cx = Math.cos(ang) * rad;
+      const cz = Math.sin(ang) * rad;
+      if (
+        !avoidPos ||
+        Math.hypot(cx - avoidPos.x, cz - avoidPos.z) >= minDistFromPlayer
+      ) {
+        chosenX = cx;
+        chosenZ = cz;
+        break;
+      }
+      if (attempt === 23) {
+        const fallbackAng = Math.atan2(avoidPos.z, avoidPos.x) + Math.PI * 0.72;
+        chosenX = Math.cos(fallbackAng) * ((minR + maxR) * 0.5);
+        chosenZ = Math.sin(fallbackAng) * ((minR + maxR) * 0.5);
+      }
+    }
+
+    this.plannedCpuSpawn = { x: chosenX, z: chosenZ };
+    this.plannedCpuTiltDeg = minTilt + Math.random() * (maxTilt - minTilt);
   }
 
   public getState(): Readonly<MacroWorldState> {
@@ -286,7 +345,7 @@ export class MacroEngine {
 
   /**
    * 試合開始前（シュート待機状態）へリセット
-   * 1試合終了後のリマッチ時は次の CPU ライバル構成へローテーションする
+   * 1試合終了後のリマッチ時は次の CPU ライバル構成へローテーションし、射出位置も自由に再選定する
    */
   public resetToReady(
     playerTiltDeg: number,
@@ -296,6 +355,7 @@ export class MacroEngine {
       this.cpuRivalIndex += 1;
       this.cpuSelection = getCpuRivalSelection(this.cpuRivalIndex);
     }
+    this.rollCpuLaunchPlan();
     this.accumulator = 0;
     this.pendingFinishTimer = -1;
     this.skillCamTimer = 0;
@@ -326,6 +386,7 @@ export class MacroEngine {
       spawnPos?: { x: number; z: number };
       launchDir?: { x: number; z: number };
       power?: number;
+      omegaBonusRatio?: number;
     },
   ): void {
     this.accumulator = 0;
@@ -335,7 +396,6 @@ export class MacroEngine {
     this.smoothedTimeScale = 1.0;
     this.microEngine.reset();
 
-    const cpuTiltDeg = 4 + Math.random() * 10;
     const playerLaunchAngle = Math.PI * 0.52 + (Math.random() - 0.5) * 0.14;
 
     const playerBey = createBeyState(
@@ -348,22 +408,41 @@ export class MacroEngine {
         spinDir: 1,
         spawnPos: customShoot?.spawnPos,
         launchDir: customShoot?.launchDir,
+        omegaBonusRatio: customShoot?.omegaBonusRatio ?? 0,
       },
     );
 
-    // CPU はプレイヤー着地位置の反対側へ安全距離を保って配置
-    const pAngle = Math.atan2(playerBey.pos.z, playerBey.pos.x);
-    const cpuLaunchAngle = pAngle + Math.PI + (Math.random() - 0.5) * 0.45;
-    const cpuSpawnR = 2.1 + Math.random() * 0.5;
-    const cpuBey = createBeyState('cpu', resolveLoadout(this.cpuSelection), {
-      tiltDeg: cpuTiltDeg,
-      launchAngleRad: cpuLaunchAngle,
-      power: 0.96 + Math.random() * 0.06,
+    // CPU が事前に自由に選んだ射出地点を使用（プレイヤーと近すぎる場合のみ自由な別地点へ再選定）
+    if (
+      Math.hypot(
+        this.plannedCpuSpawn.x - playerBey.pos.x,
+        this.plannedCpuSpawn.z - playerBey.pos.z,
+      ) < 2.15
+    ) {
+      this.rollCpuLaunchPlan({ x: playerBey.pos.x, z: playerBey.pos.z });
+    }
+    const cpuPos = this.plannedCpuSpawn;
+    const cpuAngle = Math.atan2(cpuPos.z, cpuPos.x);
+    const cpuLoadout = resolveLoadout(this.cpuSelection);
+    const rLen = Math.max(1e-4, Math.hypot(cpuPos.x, cpuPos.z));
+    const toCenterX = -cpuPos.x / rLen;
+    const toCenterZ = -cpuPos.z / rLen;
+    const tangX = -cpuPos.z / rLen;
+    const tangZ = cpuPos.x / rLen;
+    // アタック系 CPU は接線寄り、持久・防御系は中央寄りに自由射出ベクトルを決定
+    const tangentBias = cpuLoadout.bottom.friction >= 0.55 ? 0.85 : 0.42;
+    const cpuDirX = toCenterX * 0.65 + tangX * (tangentBias + (Math.random() - 0.5) * 0.35);
+    const cpuDirZ = toCenterZ * 0.65 + tangZ * (tangentBias + (Math.random() - 0.5) * 0.35);
+    const cpuDirLen = Math.max(1e-4, Math.hypot(cpuDirX, cpuDirZ));
+
+    const cpuBey = createBeyState('cpu', cpuLoadout, {
+      tiltDeg: this.plannedCpuTiltDeg,
+      launchAngleRad: cpuAngle,
+      power: 0.96 + Math.random() * 0.12,
       spinDir: 1,
-      spawnPos: {
-        x: Math.cos(cpuLaunchAngle) * cpuSpawnR,
-        z: Math.sin(cpuLaunchAngle) * cpuSpawnR,
-      },
+      spawnPos: { x: cpuPos.x, z: cpuPos.z },
+      launchDir: { x: cpuDirX / cpuDirLen, z: cpuDirZ / cpuDirLen },
+      omegaBonusRatio: Math.random() * 0.022,
     });
 
     this.state = {
@@ -519,10 +598,11 @@ export class MacroEngine {
       },
     );
     const cpuBey = createBeyState('cpu', resolveLoadout(this.cpuSelection), {
-      tiltDeg: 8,
-      launchAngleRad: -Math.PI * 0.45,
-      power: 0.96,
+      tiltDeg: this.plannedCpuTiltDeg,
+      launchAngleRad: Math.atan2(this.plannedCpuSpawn.z, this.plannedCpuSpawn.x),
+      power: 0.98,
       spinDir: 1,
+      spawnPos: { x: this.plannedCpuSpawn.x, z: this.plannedCpuSpawn.z },
     });
 
     playerBey.vel.x = 0;

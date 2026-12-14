@@ -6,11 +6,15 @@ import type {
   MicroContactKind,
 } from '../physics/types';
 
+export type ShootCutInRank = 'S' | 'A' | 'B' | 'C';
+
 export interface ShootHudState {
   stage: 'idle' | 'countdown' | 'go' | 'shoot';
-  /** カウントダウンテキスト ('3' | '2' | '1' | 'GO!' | 'SHOOOOT!!!' | '') */
+  /** カウントダウンテキスト ('3' | '2' | '1' | 'GO....' | 'SHOOOOT!!!' | '') */
   cueText: string;
-  /** ドラッグ描画用スクリーン座標（GO!〜SHOOOOT!!! の引き抜き可視化） */
+  /** ホールド中の指スクリーン座標（本家風ランチャー＆紐ガイド表示用） */
+  holdPoint: { x: number; y: number } | null;
+  /** ドラッグ描画用スクリーン座標（GO....〜SHOOOOT!!! の紐引き抜き可視化） */
   dragLine: { x1: number; y1: number; x2: number; y2: number; power: number } | null;
 }
 
@@ -41,11 +45,17 @@ export class Hud {
   private readonly shootPad: HTMLDivElement;
   private readonly dragSvg: SVGSVGElement;
   private readonly dragLineEl: SVGLineElement;
-  private readonly dragAnchorCircle: SVGCircleElement;
-  private readonly dragTipCircle: SVGCircleElement;
+  private readonly dragLineGlowEl: SVGLineElement;
+  private readonly dragAnchorGroup: SVGGElement;
+  private readonly dragHandleGroup: SVGGElement;
+  private readonly dragGuideChevrons: SVGGElement;
   private readonly shootCue: HTMLDivElement;
   private readonly shootCueMain: HTMLDivElement;
   private readonly shootCueSub: HTMLDivElement;
+  private readonly shootCutIn: HTMLDivElement;
+  private readonly shootCutInRankEl: HTMLDivElement;
+  private readonly shootCutInTitleEl: HTMLDivElement;
+  private readonly shootCutInSpinEl: HTMLDivElement;
 
   private readonly slowVignette: HTMLDivElement;
   private readonly calloutBanner: HTMLDivElement;
@@ -76,6 +86,7 @@ export class Hud {
   private gimmickCalloutTimer = 0;
   private gimmickCalloutText = '';
   private gimmickCalloutKind: 'skill' | 'just' | 'shoot' = 'skill';
+  private shootCutInTimer = 0;
   private totalHits = 0;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -92,13 +103,48 @@ export class Hud {
         <defs>
           <linearGradient id="shootDragGrad" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#38bdf8" />
-            <stop offset="100%" stop-color="#fbbf24" />
+            <stop offset="55%" stop-color="#f59e0b" />
+            <stop offset="100%" stop-color="#fef08a" />
           </linearGradient>
         </defs>
-        <line class="drag-line" data-role="drag-line" x1="0" y1="0" x2="0" y2="0" stroke="url(#shootDragGrad)" stroke-width="5" stroke-linecap="round" />
-        <circle class="drag-anchor" data-role="drag-anchor" cx="0" cy="0" r="14" fill="none" stroke="#38bdf8" stroke-width="2.5" />
-        <circle class="drag-tip" data-role="drag-tip" cx="0" cy="0" r="9" fill="#fbbf24" />
+        <line class="drag-line-glow" data-role="drag-line-glow" x1="0" y1="0" x2="0" y2="0" stroke="url(#shootDragGrad)" stroke-width="11" stroke-linecap="round" opacity="0.32" />
+        <line class="drag-line" data-role="drag-line" x1="0" y1="0" x2="0" y2="0" stroke="url(#shootDragGrad)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="9 5" />
+        <g data-role="drag-guide-chevrons" class="drag-chevrons hidden">
+          <path d="M-12 0 L0 10 L12 0" fill="none" stroke="#fef08a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M-9 13 L0 21 L9 13" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />
+        </g>
+        <g data-role="drag-anchor-group">
+          <polygon points="-22,-10 22,-10 28,0 22,10 -22,10 -28,0" fill="rgba(12,24,44,0.9)" stroke="#38bdf8" stroke-width="2" />
+          <circle cx="0" cy="0" r="6" fill="none" stroke="#fbbf24" stroke-width="2" />
+          <line x1="-18" y1="0" x2="-9" y2="0" stroke="#38bdf8" stroke-width="2" />
+          <line x1="9" y1="0" x2="18" y2="0" stroke="#38bdf8" stroke-width="2" />
+        </g>
+        <g data-role="drag-handle-group">
+          <rect x="-26" y="-6" width="52" height="12" rx="4" fill="#0f172a" stroke="#fbbf24" stroke-width="2.4" />
+          <rect x="-14" y="-2.5" width="28" height="5" rx="2" fill="#38bdf8" />
+          <circle cx="0" cy="13" r="7" fill="none" stroke="#fef08a" stroke-width="2.4" />
+        </g>
       </svg>
+
+      <div class="shoot-cutin hidden" data-role="shoot-cutin" data-rank="S" aria-hidden="true">
+        <div class="shoot-cutin-speedlines"></div>
+        <div class="shoot-cutin-bar">
+          <div class="shoot-cutin-emblem">
+            <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polygon points="20,3 35,12 35,28 20,37 5,28 5,12" />
+              <circle cx="20" cy="20" r="7" />
+              <path d="M20 7 L20 13 M20 27 L20 33 M8 14 L14 17 M26 23 L32 26 M32 14 L26 17 M14 23 L8 26" />
+            </svg>
+          </div>
+          <div class="shoot-cutin-copy">
+            <div class="shoot-cutin-toprow">
+              <span class="shoot-cutin-rank" data-role="shoot-cutin-rank">S-RANK</span>
+              <span class="shoot-cutin-spin" data-role="shoot-cutin-spin">SPIN +3.0%</span>
+            </div>
+            <div class="shoot-cutin-title" data-role="shoot-cutin-title">X-PERFECT SHOOOOT!!</div>
+          </div>
+        </div>
+      </div>
 
       <div class="shoot-cue hidden" data-role="shoot-cue">
         <div class="shoot-cue-main" data-role="shoot-cue-main">3</div>
@@ -217,11 +263,17 @@ export class Hud {
     this.shootPad = this.mustQuery<HTMLDivElement>('[data-role="shoot-pad"]');
     this.dragSvg = this.mustQuery<SVGSVGElement>('[data-role="drag-svg"]');
     this.dragLineEl = this.mustQuery<SVGLineElement>('[data-role="drag-line"]');
-    this.dragAnchorCircle = this.mustQuery<SVGCircleElement>('[data-role="drag-anchor"]');
-    this.dragTipCircle = this.mustQuery<SVGCircleElement>('[data-role="drag-tip"]');
+    this.dragLineGlowEl = this.mustQuery<SVGLineElement>('[data-role="drag-line-glow"]');
+    this.dragAnchorGroup = this.mustQuery<SVGGElement>('[data-role="drag-anchor-group"]');
+    this.dragHandleGroup = this.mustQuery<SVGGElement>('[data-role="drag-handle-group"]');
+    this.dragGuideChevrons = this.mustQuery<SVGGElement>('[data-role="drag-guide-chevrons"]');
     this.shootCue = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue"]');
     this.shootCueMain = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue-main"]');
     this.shootCueSub = this.mustQuery<HTMLDivElement>('[data-role="shoot-cue-sub"]');
+    this.shootCutIn = this.mustQuery<HTMLDivElement>('[data-role="shoot-cutin"]');
+    this.shootCutInRankEl = this.mustQuery<HTMLDivElement>('[data-role="shoot-cutin-rank"]');
+    this.shootCutInTitleEl = this.mustQuery<HTMLDivElement>('[data-role="shoot-cutin-title"]');
+    this.shootCutInSpinEl = this.mustQuery<HTMLDivElement>('[data-role="shoot-cutin-spin"]');
 
     this.slowVignette = this.mustQuery<HTMLDivElement>('[data-role="slow-vignette"]');
     this.calloutBanner = this.mustQuery<HTMLDivElement>('[data-role="callout-banner"]');
@@ -306,10 +358,31 @@ export class Hud {
     this.root.classList.toggle('hidden', !visible);
   }
 
-  public flashShootCallout(label: string, isPerfect: boolean): void {
-    this.gimmickCalloutText = label;
-    this.gimmickCalloutKind = isPerfect ? 'just' : 'shoot';
-    this.gimmickCalloutTimer = 0.9;
+  public triggerShootCutIn(
+    rank: ShootCutInRank,
+    title: string,
+    omegaBonusRatio: number,
+  ): void {
+    const pct = (omegaBonusRatio * 100).toFixed(1);
+    if (rank === 'C') {
+      this.gimmickCalloutText = `${title}  +${pct}%`;
+      this.gimmickCalloutKind = 'shoot';
+      this.gimmickCalloutTimer = 0.78;
+      this.shootCutInTimer = 0;
+      this.shootCutIn.classList.add('hidden');
+      return;
+    }
+
+    const rankTag =
+      rank === 'S' ? 'S-RANK' : rank === 'A' ? 'A-RANK' : 'B-RANK';
+    this.shootCutIn.dataset.rank = rank;
+    this.shootCutInRankEl.textContent = rankTag;
+    this.shootCutInTitleEl.textContent = title;
+    this.shootCutInSpinEl.textContent = `SPIN +${pct}%`;
+    this.shootCutIn.classList.remove('hidden', 'active');
+    void this.shootCutIn.offsetWidth;
+    this.shootCutIn.classList.add('active');
+    this.shootCutInTimer = rank === 'S' ? 1.05 : rank === 'A' ? 0.92 : 0.78;
   }
 
   public resetHitCounter(): void {
@@ -373,51 +446,89 @@ export class Hud {
     if (this.gimmickCalloutTimer > 0) {
       this.gimmickCalloutTimer = Math.max(0, this.gimmickCalloutTimer - rawDt);
     }
+    if (this.shootCutInTimer > 0) {
+      this.shootCutInTimer = Math.max(0, this.shootCutInTimer - rawDt);
+      if (this.shootCutInTimer === 0) {
+        this.shootCutIn.classList.add('hidden');
+        this.shootCutIn.classList.remove('active');
+      }
+    }
 
     // スローモーション中のビネット強度
     this.slowVignette.style.opacity = state.micro.active
       ? (state.micro.zoomWeight * 0.85).toFixed(2)
       : '0';
 
-    // 3, 2, 1, GO!, SHOOOOT!!! カウントダウン＆ドラッグガイド更新
+    // 3, 2, 1, GO...., SHOOOOT!!! カウントダウン＆ランチャー紐ガイド更新
     if (state.phase === 'ready' && shootHud.stage !== 'idle') {
       this.shootCue.classList.remove('hidden');
       this.shootCue.dataset.stage = shootHud.stage;
       if (shootHud.cueText !== this.lastCueText) {
+        const isDotProgress =
+          this.lastCueText.startsWith('GO') && shootHud.cueText.startsWith('GO');
         this.lastCueText = shootHud.cueText;
         this.shootCueMain.textContent = shootHud.cueText;
-        this.shootCueMain.classList.remove('pop');
-        void this.shootCueMain.offsetWidth;
-        this.shootCueMain.classList.add('pop');
+        if (!isDotProgress) {
+          this.shootCueMain.classList.remove('pop');
+          void this.shootCueMain.offsetWidth;
+          this.shootCueMain.classList.add('pop');
+        }
       }
       if (shootHud.stage === 'shoot') {
-        this.shootCueSub.textContent = '今だ！下に素早くドラッグ!!';
-        this.readyHint.textContent = 'SHOOOOT!!! 下へ一気に弾け!!';
+        this.shootCueSub.textContent = '今だ！紐を下へ一気に引き抜け!!';
+        this.readyHint.textContent = 'SHOOOOT!!! 紐を下へ一気に引け!!';
       } else if (shootHud.stage === 'go') {
-        this.shootCueSub.textContent = '着地！次の拍で下に弾く！';
-        this.readyHint.textContent = 'GO! 次の拍で下へドラッグ!!';
+        this.shootCueSub.textContent = 'ためて… 次の SHOOOOT で紐を引く！';
+        this.readyHint.textContent = 'GO.... 次の拍で紐を下へ一気に引く！';
       } else {
-        this.shootCueSub.textContent = 'そのまま長押し';
-        this.readyHint.textContent = '離さずに GO → SHOOOOT を待て…';
+        this.shootCueSub.textContent = 'ランチャー装着中・長押しキープ';
+        this.readyHint.textContent = '離さずに GO.... → SHOOOOT を待て';
       }
     } else {
       this.shootCue.classList.add('hidden');
       this.lastCueText = '';
-      this.readyHint.textContent = '長押し 3・2・1・GO → SHOOOOT で下へ弾く';
+      this.readyHint.textContent = '長押し 3・2・1・GO.... → SHOOOOT で紐を下へ引く';
     }
 
-    // ドラッグ引き抜きレーザーライン描画
-    if (state.phase === 'ready' && shootHud.dragLine) {
-      const d = shootHud.dragLine;
+    // 本家風ランチャーアンカー＆伸びる紐＋T字プルハンドル描画
+    if (state.phase === 'ready' && (shootHud.dragLine || shootHud.holdPoint)) {
       this.dragSvg.classList.remove('hidden');
-      this.dragLineEl.setAttribute('x1', d.x1.toFixed(1));
-      this.dragLineEl.setAttribute('y1', d.y1.toFixed(1));
-      this.dragLineEl.setAttribute('x2', d.x2.toFixed(1));
-      this.dragLineEl.setAttribute('y2', d.y2.toFixed(1));
-      this.dragAnchorCircle.setAttribute('cx', d.x1.toFixed(1));
-      this.dragAnchorCircle.setAttribute('cy', d.y1.toFixed(1));
-      this.dragTipCircle.setAttribute('cx', d.x2.toFixed(1));
-      this.dragTipCircle.setAttribute('cy', d.y2.toFixed(1));
+      const d = shootHud.dragLine;
+      const h = shootHud.holdPoint;
+      const x1 = d ? d.x1 : h ? h.x : 0;
+      const y1 = d ? d.y1 : h ? h.y : 0;
+      const inviteOffset =
+        shootHud.stage === 'shoot' ? 78 : shootHud.stage === 'go' ? 62 : 38;
+      const x2 = d ? d.x2 : x1;
+      const y2 = d ? d.y2 : y1 + inviteOffset;
+
+      this.dragLineEl.setAttribute('x1', x1.toFixed(1));
+      this.dragLineEl.setAttribute('y1', y1.toFixed(1));
+      this.dragLineEl.setAttribute('x2', x2.toFixed(1));
+      this.dragLineEl.setAttribute('y2', y2.toFixed(1));
+      this.dragLineGlowEl.setAttribute('x1', x1.toFixed(1));
+      this.dragLineGlowEl.setAttribute('y1', y1.toFixed(1));
+      this.dragLineGlowEl.setAttribute('x2', x2.toFixed(1));
+      this.dragLineGlowEl.setAttribute('y2', y2.toFixed(1));
+      this.dragAnchorGroup.setAttribute(
+        'transform',
+        `translate(${x1.toFixed(1)} ${y1.toFixed(1)})`,
+      );
+      const angleDeg = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI - 90;
+      this.dragHandleGroup.setAttribute(
+        'transform',
+        `translate(${x2.toFixed(1)} ${y2.toFixed(1)}) rotate(${angleDeg.toFixed(1)})`,
+      );
+
+      const showChevrons =
+        !d && (shootHud.stage === 'go' || shootHud.stage === 'shoot');
+      this.dragGuideChevrons.classList.toggle('hidden', !showChevrons);
+      if (showChevrons) {
+        this.dragGuideChevrons.setAttribute(
+          'transform',
+          `translate(${x1.toFixed(1)} ${(y1 + inviteOffset + 26).toFixed(1)})`,
+        );
+      }
     } else {
       this.dragSvg.classList.add('hidden');
     }

@@ -13,7 +13,7 @@ import { CameraDirector } from './render/cameraDirector';
 import { SceneManager } from './render/sceneManager';
 import { VfxManager } from './render/vfxManager';
 import { CustomizeOverlay } from './ui/customize';
-import { Hud, type ShootHudState } from './ui/hud';
+import { Hud, type ShootCutInRank, type ShootHudState } from './ui/hud';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) {
@@ -30,6 +30,7 @@ const GO_BEAT_DURATION_SEC = 0.52; // 4拍目 GO!（この間に落下着地＆�
 const DROP_FALL_DURATION_SEC = 0.22;
 const SHOOT_BEAT_WINDOW_SEC = 0.85; // 5拍目 SHOOOOT!!! のドラッグ受付時間
 const AUTO_LAUNCH_DRAG_PX = 140;
+const LAUNCHER_EXIT_DURATION_SEC = 0.42;
 
 const engine = new MacroEngine();
 const sceneManager = new SceneManager(app);
@@ -57,6 +58,8 @@ let dragAnchorScreen = { x: 0, y: 0 };
 let dragCurrentScreen = { x: 0, y: 0 };
 let dragStartedTime = 0;
 let hasMovedInDrop = false;
+let launcherExitTimer = 0;
+let lastLaunchPoint: Vec3 = { x: 0, y: getStadiumHeight(2.6), z: 2.6 };
 
 function resetShootSequence(): void {
   activePointerId = null;
@@ -136,29 +139,76 @@ function computeDragLaunchParams(): {
   };
 }
 
-function executeShootFromDrop(inShootBeat: boolean): void {
+function executeShootFromDrop(inShootBeat: boolean, isTimeout = false): void {
   const params = computeDragLaunchParams();
-  // SHOOOOT!!! の拍に合わせた引き抜きならパーフェクトボーナス＆パワー上乗せ！
-  const timingPower = inShootBeat ? Math.min(1.28, params.power + 0.06) : params.power;
-  const isPerfect = inShootBeat && params.isPerfect;
+  // 1. タイミングスコア（SHOOOOT!!! 突入直後 0.0..0.42s の引き抜きがベスト = 1.0）
+  let timingScore: number;
+  if (isTimeout) {
+    timingScore = 0.12;
+  } else if (inShootBeat) {
+    if (shootBeatTimer <= 0.42) {
+      timingScore = 1.0;
+    } else {
+      const lateRatio = (shootBeatTimer - 0.42) / Math.max(0.01, SHOOT_BEAT_WINDOW_SEC - 0.42);
+      timingScore = Math.max(0.32, 1.0 - lateRatio * 0.65);
+    }
+  } else {
+    // GO.... 終盤の早引き（フライング気味）は少し控えめ
+    const earlyRatio = Math.min(1, goTimer / GO_BEAT_DURATION_SEC);
+    timingScore = 0.25 + earlyRatio * 0.52;
+  }
+
+  // 2. 引き抜き速度スコア（下方向への距離＋スピード）
+  const dy = Math.max(0, dragCurrentScreen.y - dragAnchorScreen.y);
+  const downFactor = Math.min(1, dy / 95);
+  const speedScore = Math.min(1, params.powerRatio * 0.72 + downFactor * 0.28);
+
+  // 3. 総合成功度 (0..1) → 角速度ボーナス（0% 〜 最大 +3.0%！）
+  const shootQuality = Math.max(
+    0,
+    Math.min(1, timingScore * 0.55 + speedScore * 0.45),
+  );
+  const omegaBonusRatio = shootQuality * 0.03;
+
+  // 成功度に応じた4段階カットインランク
+  let rank: ShootCutInRank;
+  let label: string;
+  if (shootQuality >= 0.80) {
+    rank = 'S';
+    label = 'X-PERFECT SHOOOOT!!';
+  } else if (shootQuality >= 0.55) {
+    rank = 'A';
+    label = 'GREAT SHOOOOT!';
+  } else if (shootQuality >= 0.25) {
+    rank = 'B';
+    label = 'NICE SHOOT';
+  } else {
+    rank = 'C';
+    label = 'GO SHOOT';
+  }
+
+  const timingPower = inShootBeat ? Math.min(1.26, params.power + 0.05) : params.power;
+  const isPerfect = rank === 'S';
   const spawnPos = { x: dropPoint.x, z: dropPoint.z };
+
+  lastLaunchPoint = { ...dropPoint };
+  launcherExitTimer = LAUNCHER_EXIT_DURATION_SEC;
 
   vfxManager.clearTrails();
   vfxManager.spawnShootLaunchVfx(dropPoint, isPerfect);
+  if (isPerfect) {
+    cameraDirector.triggerImpactShake(0.32);
+  }
   burstExplodedFlags = [false, false];
 
   engine.launch(params.tiltDeg, currentSelection, {
     spawnPos,
     launchDir: params.launchDir,
     power: timingPower,
+    omegaBonusRatio,
   });
 
-  const label = isPerfect
-    ? 'PERFECT SHOOOOT!!'
-    : inShootBeat && params.powerRatio >= 0.3
-      ? 'SHOOOOT!!!'
-      : 'GO SHOOT!!';
-  hud.flashShootCallout(label, isPerfect);
+  hud.triggerShootCutIn(rank, label, omegaBonusRatio);
   resetShootSequence();
 }
 
@@ -364,9 +414,13 @@ const animate = (now: number): void => {
       shootBeatTimer += rawDt;
       if (shootBeatTimer >= SHOOT_BEAT_WINDOW_SEC) {
         // 受付時間経過時は現在のドラッグ状態で自動シュート（操作不能防止）
-        executeShootFromDrop(true);
+        executeShootFromDrop(true, true);
       }
     }
+  }
+
+  if (launcherExitTimer > 0) {
+    launcherExitTimer = Math.max(0, launcherExitTimer - rawDt);
   }
 
   if (appMode === 'battle') {
@@ -434,13 +488,17 @@ const animate = (now: number): void => {
     const step = Math.floor(countdownTimer / COUNTDOWN_STEP_SEC);
     cueText = step === 0 ? '3' : step === 1 ? '2' : '1';
   } else if (shootStage === 'go') {
-    cueText = 'GO!';
+    // GO. -> GO.. -> GO... -> GO.... とタメが増え、次の SHOOOOT!!! の存在を暗示！
+    const dotCount = Math.min(4, 1 + Math.floor((goTimer / GO_BEAT_DURATION_SEC) * 4));
+    cueText = `GO${'.'.repeat(dotCount)}`;
   } else if (shootStage === 'shoot') {
     cueText = 'SHOOOOT!!!';
   }
 
   let dragPreview: ShootSequenceVisual['dragPreview'] = null;
   let dragLine: ShootHudState['dragLine'] = null;
+  let pullProgress = 0;
+  let pullDir = { x: 0, z: 1 };
   if ((shootStage === 'go' || shootStage === 'shoot') && hasMovedInDrop) {
     const dp = computeDragLaunchParams();
     dragPreview = {
@@ -456,6 +514,13 @@ const animate = (now: number): void => {
       y2: dragCurrentScreen.y,
       power: dp.powerRatio,
     };
+    const dx = dragCurrentScreen.x - dragAnchorScreen.x;
+    const dy = dragCurrentScreen.y - dragAnchorScreen.y;
+    const dist = Math.hypot(dx, dy);
+    pullProgress = Math.min(1, dist / 145);
+    if (dist > 6) {
+      pullDir = { x: dx / dist, z: Math.max(0.2, dy / dist) };
+    }
   }
 
   const shootVisual: ShootSequenceVisual = {
@@ -471,12 +536,20 @@ const animate = (now: number): void => {
       shootStage === 'countdown'
         ? Math.min(1, countdownTimer / COUNTDOWN_TOTAL_SEC)
         : 1,
+    pullProgress,
+    pullDir,
+    launcherExitProgress:
+      launcherExitTimer > 0
+        ? 1 - launcherExitTimer / LAUNCHER_EXIT_DURATION_SEC
+        : 0,
+    lastLaunchPoint,
     dragPreview,
   };
 
   const shootHud: ShootHudState = {
     stage: shootStage,
     cueText,
+    holdPoint: shootStage !== 'idle' ? { ...holdScreen } : null,
     dragLine,
   };
 
