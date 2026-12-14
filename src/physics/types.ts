@@ -166,6 +166,8 @@ export interface BeyState {
   xDashPhase: 'none' | 'rail' | 'dive';
   /** エクストリームダッシュ再発動クールダウン */
   xDashCooldown: number;
+  /** 衝突による被弾ノックバック残り時間（> 0 のときのみオーバーリップ突破可能・自爆防止） */
+  knockbackTimer: number;
   /** 中段・下段ギミックランタイム状態 */
   gimmicks: {
     mid: GimmickSlotState;

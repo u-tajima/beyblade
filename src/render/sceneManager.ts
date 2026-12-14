@@ -75,6 +75,7 @@ function createScoreboardTexture(
 interface WallSegmentRef {
   block: THREE.Mesh;
   cap: THREE.Mesh;
+  shroud: THREE.Mesh;
   x: number;
   z: number;
   isOccluded: boolean;
@@ -101,6 +102,7 @@ export class SceneManager {
   private wallSegments: WallSegmentRef[] = [];
   private wallNormalMat: THREE.MeshStandardMaterial | null = null;
   private wallCapNormalMat: THREE.MeshStandardMaterial | null = null;
+  private wallShroudNormalMat: THREE.MeshStandardMaterial | null = null;
   private wallOccludedMat: THREE.MeshStandardMaterial | null = null;
   private wallCapOccludedMat: THREE.MeshStandardMaterial | null = null;
   private skirtMat: THREE.MeshStandardMaterial | null = null;
@@ -231,6 +233,7 @@ export class SceneManager {
     if (
       !this.wallNormalMat ||
       !this.wallCapNormalMat ||
+      !this.wallShroudNormalMat ||
       !this.wallOccludedMat ||
       !this.wallCapOccludedMat
     ) {
@@ -277,6 +280,9 @@ export class SceneManager {
         seg.cap.material = shouldOcclude
           ? this.wallCapOccludedMat
           : this.wallCapNormalMat;
+        seg.shroud.material = shouldOcclude
+          ? this.wallOccludedMat
+          : this.wallShroudNormalMat;
         seg.block.castShadow = !shouldOcclude && graphicsConfig.enableShadows;
       }
     }
@@ -433,7 +439,7 @@ export class SceneManager {
         const z = Math.sin(theta) * r;
         positions.push(x, y, z);
 
-        if (r < 1.35) {
+        if (r < STADIUM_CONFIG.centerRadius) {
           tempColor.copy(colCenter);
         } else if (
           r >= STADIUM_CONFIG.railInnerRadius &&
@@ -488,20 +494,26 @@ export class SceneManager {
 
   private buildGuideRingsAndCrosshair(): void {
     const ringSpecs = [
-      { radius: 1.45, color: 0xff6b35, opacity: 0.8, width: 0.065, pulse: false },
-      { radius: 3.1, color: 0x38bdf8, opacity: 0.38, width: 0.045, pulse: false },
+      {
+        radius: STADIUM_CONFIG.centerRadius,
+        color: 0xff6b35,
+        opacity: 0.85,
+        width: 0.075,
+        pulse: false,
+      },
+      { radius: 3.25, color: 0x38bdf8, opacity: 0.36, width: 0.045, pulse: false },
       {
         radius: STADIUM_CONFIG.railInnerRadius,
         color: 0x38bdf8,
-        opacity: 0.72,
-        width: 0.085,
+        opacity: 0.78,
+        width: 0.095,
         pulse: true,
       },
       {
         radius: STADIUM_CONFIG.railOuterRadius,
         color: 0x22d3ee,
-        opacity: 0.72,
-        width: 0.085,
+        opacity: 0.78,
+        width: 0.095,
         pulse: true,
       },
     ];
@@ -581,21 +593,20 @@ export class SceneManager {
       this.disposableGeometries.push(geom);
     }
 
-    // 加速レールギアティック
-    const tickCount = 36;
-    const tickGeom = new THREE.BoxGeometry(0.18, 0.03, 0.34);
+    // X-LINE 立体エクストリームギヤトラック（72歯の精密ギヤレール）
+    const tickCount = 72;
+    const tickGeom = new THREE.BoxGeometry(0.22, 0.06, 0.14);
     const tickMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.72,
     });
     this.railPulseMaterials.push(tickMat);
     this.disposableGeometries.push(tickGeom);
     this.disposableMaterials.push(tickMat);
 
-    const railMidR =
-      (STADIUM_CONFIG.railInnerRadius + STADIUM_CONFIG.railOuterRadius) * 0.5;
-    const railMidY = getStadiumHeight(railMidR) + 0.018;
+    const railMidR = STADIUM_CONFIG.xLineTrackRadius;
+    const railMidY = getStadiumHeight(railMidR) + 0.032;
     for (let i = 0; i < tickCount; i += 1) {
       const angle = (i / tickCount) * Math.PI * 2;
       const tick = new THREE.Mesh(tickGeom, tickMat);
@@ -628,6 +639,16 @@ export class SceneManager {
       roughness: 0.28,
       metalness: 0.3,
     });
+    const wallShroudNormalMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.35,
+      roughness: 0.16,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
     const wallOccludedMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       roughness: 0.22,
@@ -649,20 +670,28 @@ export class SceneManager {
     const pocketMarkerMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
       emissive: 0xdc2626,
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.05,
       roughness: 0.3,
-      metalness: 0.2,
+      metalness: 0.3,
+    });
+    const pocketBayMat = new THREE.MeshStandardMaterial({
+      color: 0x162238,
+      roughness: 0.42,
+      metalness: 0.55,
     });
     this.wallNormalMat = wallMat;
     this.wallCapNormalMat = wallTopAccentMat;
+    this.wallShroudNormalMat = wallShroudNormalMat;
     this.wallOccludedMat = wallOccludedMat;
     this.wallCapOccludedMat = wallCapOccludedMat;
     this.disposableMaterials.push(
       wallMat,
       wallTopAccentMat,
+      wallShroudNormalMat,
       wallOccludedMat,
       wallCapOccludedMat,
       pocketMarkerMat,
+      pocketBayMat,
     );
 
     const segArc = (Math.PI * 2) / segments;
@@ -673,12 +702,24 @@ export class SceneManager {
       arcLen,
     );
     const wallCapGeom = new THREE.BoxGeometry(
-      STADIUM_CONFIG.wallThickness + 0.05,
+      STADIUM_CONFIG.wallThickness + 0.06,
       0.09,
       arcLen,
     );
-    const pocketBarGeom = new THREE.BoxGeometry(0.18, 0.09, arcLen);
-    this.disposableGeometries.push(wallBlockGeom, wallCapGeom, pocketBarGeom);
+    // 内向き返しシュラウド（飛び出しを跳ね返すクリアアッパーガード）
+    const wallShroudGeom = new THREE.BoxGeometry(0.42, 0.07, arcLen);
+    // オーバーポケット入り口の傾斜オーバーリップ段差（高さ STADIUM_CONFIG.pocketLipHeight と一致）
+    const pocketLipGeom = new THREE.BoxGeometry(
+      0.24,
+      STADIUM_CONFIG.pocketLipHeight,
+      arcLen,
+    );
+    this.disposableGeometries.push(
+      wallBlockGeom,
+      wallCapGeom,
+      wallShroudGeom,
+      pocketLipGeom,
+    );
 
     const midR = (innerR + outerR) * 0.5;
     for (let i = 0; i < segments; i += 1) {
@@ -687,14 +728,15 @@ export class SceneManager {
       const sin = Math.sin(angle);
 
       if (isAngleInOverPocket(angle)) {
-        const bar = new THREE.Mesh(pocketBarGeom, pocketMarkerMat);
-        bar.position.set(
+        const lip = new THREE.Mesh(pocketLipGeom, pocketMarkerMat);
+        lip.position.set(
           cos * (innerR + 0.08),
-          rimY + 0.045,
+          rimY + STADIUM_CONFIG.pocketLipHeight * 0.5,
           sin * (innerR + 0.08),
         );
-        bar.rotation.y = -angle;
-        this.stadiumGroup.add(bar);
+        lip.rotation.y = -angle;
+        lip.rotation.z = 0.24;
+        this.stadiumGroup.add(lip);
         continue;
       }
 
@@ -714,13 +756,64 @@ export class SceneManager {
       cap.rotation.y = -angle;
       this.stadiumGroup.add(cap);
 
+      const shroud = new THREE.Mesh(wallShroudGeom, wallShroudNormalMat);
+      shroud.position.set(
+        cos * (innerR - 0.14),
+        topY + 0.03,
+        sin * (innerR - 0.14),
+      );
+      shroud.rotation.y = -angle;
+      shroud.rotation.z = 0.18;
+      this.stadiumGroup.add(shroud);
+
       this.wallSegments.push({
         block,
         cap,
+        shroud,
         x: cos * midR,
         z: sin * midR,
         isOccluded: false,
       });
+    }
+
+    // 2箇所のオーバーポケット外側に専用キャッチベイ（凹んだ落とし穴ボックス＋外周フェンス）を造形
+    const bayFloorGeom = new THREE.BoxGeometry(1.55, 0.12, 2.25);
+    const bayBackGeom = new THREE.BoxGeometry(0.18, 1.8, 2.35);
+    const baySideGeom = new THREE.BoxGeometry(1.55, 1.6, 0.16);
+    const bayStripeGeom = new THREE.BoxGeometry(1.3, 0.04, 1.9);
+    this.disposableGeometries.push(
+      bayFloorGeom,
+      bayBackGeom,
+      baySideGeom,
+      bayStripeGeom,
+    );
+
+    for (const pocket of STADIUM_CONFIG.pockets) {
+      const pocketGroup = new THREE.Group();
+      pocketGroup.rotation.y = -pocket.centerAngle;
+
+      const bayR = outerR + 0.68;
+      const bayFloorY = STADIUM_CONFIG.pocketFloorY + 0.35;
+
+      const bayFloor = new THREE.Mesh(bayFloorGeom, pocketBayMat);
+      bayFloor.position.set(bayR, bayFloorY, 0);
+      pocketGroup.add(bayFloor);
+
+      const bayStripe = new THREE.Mesh(bayStripeGeom, pocketMarkerMat);
+      bayStripe.position.set(bayR, bayFloorY + 0.08, 0);
+      pocketGroup.add(bayStripe);
+
+      const bayBack = new THREE.Mesh(bayBackGeom, wallMat);
+      bayBack.position.set(bayR + 0.72, bayFloorY + 0.9, 0);
+      pocketGroup.add(bayBack);
+
+      for (const s of [-1, 1] as const) {
+        const baySide = new THREE.Mesh(baySideGeom, wallMat);
+        baySide.position.set(bayR, bayFloorY + 0.8, s * 1.12);
+        pocketGroup.add(baySide);
+      }
+
+      this.stadiumGroup.add(pocketGroup);
     }
   }
 

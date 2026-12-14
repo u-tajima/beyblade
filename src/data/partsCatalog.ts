@@ -40,6 +40,41 @@ export function resolveLoadout(selection: LoadoutSelection): BeyLoadout {
   };
 }
 
+export const CPU_RIVAL_PRESETS: readonly LoadoutSelection[] = [
+  {
+    topId: 'top_titan',
+    midId: 'mid_std_ring',
+    bottomId: 'bottom_sharp_bearing',
+  },
+  {
+    topId: 'top_valkyrie',
+    midId: 'mid_ultra_low',
+    bottomId: 'bottom_rush_gear',
+  },
+  {
+    topId: 'top_cerberus',
+    midId: 'mid_low_spring',
+    bottomId: 'bottom_wide_anchor',
+  },
+  {
+    topId: 'top_phoenix',
+    midId: 'mid_heavy_guard',
+    bottomId: 'bottom_ball_eternal',
+  },
+  {
+    topId: 'top_aegis',
+    midId: 'mid_high_wing',
+    bottomId: 'bottom_wide_anchor',
+  },
+];
+
+export function getCpuRivalSelection(index: number): LoadoutSelection {
+  const safeIdx =
+    ((index % CPU_RIVAL_PRESETS.length) + CPU_RIVAL_PRESETS.length) %
+    CPU_RIVAL_PRESETS.length;
+  return { ...CPU_RIVAL_PRESETS[safeIdx] };
+}
+
 export function getDefaultSelection(id: BeyId): LoadoutSelection {
   if (id === 'player') {
     return {
@@ -48,11 +83,7 @@ export function getDefaultSelection(id: BeyId): LoadoutSelection {
       bottomId: 'bottom_flat_mode',
     };
   }
-  return {
-    topId: 'top_titan',
-    midId: 'mid_std_ring',
-    bottomId: 'bottom_sharp_bearing',
-  };
+  return getCpuRivalSelection(0);
 }
 
 export function getAllPartModelPaths(): string[] {

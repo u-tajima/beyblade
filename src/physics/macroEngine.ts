@@ -1,4 +1,5 @@
 import {
+  getCpuRivalSelection,
   getDefaultSelection,
   resolveLoadout,
   type LoadoutSelection,
@@ -14,6 +15,7 @@ import { MicroEngine } from './microEngine';
 import {
   STADIUM_CONFIG,
   getStadiumHeight,
+  getStadiumSlope,
   isAngleInOverPocket,
 } from './stadium';
 import type {
@@ -43,12 +45,12 @@ const MAX_ACTIVE_TILT_RAD = 0.56;
 const FALLEN_TILT_RAD = 1.24;
 const MAX_FALLEN_TILT_RAD = 1.36;
 const FINISH_OVERLAY_DELAY_SEC = 1.05;
-const WALL_RESTITUTION = 0.94;
+const WALL_RESTITUTION = 0.88;
 
 // ベイブレード X 式エクストリームダッシュ定数
 const XDASH_TOTAL_SEC = 0.78;
-const XDASH_RAIL_END_SEC = 0.38;
-const XDASH_COOLDOWN_SEC = 3.0;
+const XDASH_RAIL_END_SEC = 0.36;
+const XDASH_COOLDOWN_SEC = 2.6;
 const SKILL_CAM_DURATION_SEC = 0.95;
 
 function createEmptyCameraCue(): DynamicCameraCue {
@@ -181,7 +183,8 @@ function createBeyState(
     airVelY: 0,
     xDashTimer: 0,
     xDashPhase: 'none',
-    xDashCooldown: 0.9,
+    xDashCooldown: 0.75,
+    knockbackTimer: 0,
     gimmicks: {
       mid: createGimmickSlotState('mid', loadout.mid.gimmickId),
       bottom: createGimmickSlotState('bottom', loadout.bottom.gimmickId),
@@ -267,11 +270,12 @@ export class MacroEngine {
   private skillCamTimer = 0;
   private skillCamTargetId: BeyId | null = null;
 
-  private readonly cpuSelection: LoadoutSelection;
+  private cpuRivalIndex = 0;
+  private cpuSelection: LoadoutSelection;
 
   constructor() {
     this.microEngine = new MicroEngine();
-    this.cpuSelection = getDefaultSelection('cpu');
+    this.cpuSelection = getCpuRivalSelection(0);
     this.state = this.buildReadyState(16, getDefaultSelection('player'));
   }
 
@@ -281,11 +285,16 @@ export class MacroEngine {
 
   /**
    * 試合開始前（シュート待機状態）へリセット
+   * 1試合終了後のリマッチ時は次の CPU ライバル構成へローテーションする
    */
   public resetToReady(
     playerTiltDeg: number,
     playerSelection: LoadoutSelection = getDefaultSelection('player'),
   ): void {
+    if (this.state.phase === 'finished') {
+      this.cpuRivalIndex += 1;
+      this.cpuSelection = getCpuRivalSelection(this.cpuRivalIndex);
+    }
     this.accumulator = 0;
     this.pendingFinishTimer = -1;
     this.skillCamTimer = 0;
@@ -644,8 +653,8 @@ export class MacroEngine {
     const tx = -rz * bey.spinDir;
     const tz = rx * bey.spinDir;
 
-    // 1. すり鉢の傾斜による中心向き重力成分
-    const slope = 2 * STADIUM_CONFIG.bowlK * Math.min(r, STADIUM_CONFIG.bowlRadius);
+    // 1. 複合バンク型すり鉢の傾斜による中心向き重力成分（外周ハイバンクほど強く押し戻す）
+    const slope = getStadiumSlope(r);
     const slopeAccel = (GRAVITY * slope) / (1 + slope * slope);
     let ax = -rx * slopeAccel;
     let az = -rz * slopeAccel;
@@ -659,13 +668,13 @@ export class MacroEngine {
     const tiltMag = Math.hypot(bey.tilt.x, bey.tilt.z);
     const spinFactor = Math.min(1, bey.omega / INITIAL_OMEGA);
 
-    const driveStrength = effFriction * spinFactor * (0.25 + tiltMag * 9.5);
+    const driveStrength = effFriction * spinFactor * (0.28 + tiltMag * 9.2);
     ax += tx * driveStrength;
     az += tz * driveStrength;
 
     // 歳差傾きによる花びら軌道のうねり（外周と中央を往復して激しい交差衝突を生む）
     if (tiltMag > 1e-4) {
-      const precessDrive = effFriction * spinFactor * 9.0;
+      const precessDrive = effFriction * spinFactor * 8.8;
       ax += -bey.tilt.z * bey.spinDir * precessDrive;
       az += bey.tilt.x * bey.spinDir * precessDrive;
     }
@@ -673,21 +682,25 @@ export class MacroEngine {
     if (bey.xDashCooldown > 0) {
       bey.xDashCooldown = Math.max(0, bey.xDashCooldown - dt);
     }
+    if (bey.knockbackTimer > 0) {
+      bey.knockbackTimer = Math.max(0, bey.knockbackTimer - dt);
+    }
 
-    // 3. ベイブレード X 式エクストリームダッシュ（ギヤレール噛み合い爆走 → 中央強襲ダイブ）
+    // 3. ベイブレード X 式エクストリームダッシュ（ギヤレール完全吸着爆走 → 中央強襲ダイブ）
     const tangentialVel = bey.vel.x * tx + bey.vel.z * tz;
     const inRailZone =
-      r >= STADIUM_CONFIG.railInnerRadius - 0.2 &&
-      r <= STADIUM_CONFIG.railOuterRadius + 0.12 &&
-      bey.airOffsetY < 0.14;
+      r >= STADIUM_CONFIG.railInnerRadius - 0.3 &&
+      r <= STADIUM_CONFIG.railOuterRadius + 0.16 &&
+      bey.airOffsetY < 0.18;
 
     if (
       bey.xDashTimer <= 0 &&
       bey.xDashCooldown <= 0 &&
+      bey.knockbackTimer <= 0 &&
       !bey.isCollapsing &&
       inRailZone &&
-      bey.omega > 18 &&
-      tangentialVel > 2.2
+      bey.omega > 15 &&
+      tangentialVel > 1.45
     ) {
       bey.xDashTimer = XDASH_TOTAL_SEC;
       bey.xDashPhase = 'rail';
@@ -696,7 +709,7 @@ export class MacroEngine {
         type: 'xdash_start',
         beyId: bey.id,
         pos: { x: bey.pos.x, y: bey.pos.y + 0.3, z: bey.pos.z },
-        intensity: 1.2,
+        intensity: 1.25,
       });
     }
 
@@ -707,13 +720,13 @@ export class MacroEngine {
       const dashElapsed = XDASH_TOTAL_SEC - bey.xDashTimer;
 
       if (dashElapsed < XDASH_RAIL_END_SEC) {
-        // Phase 1: エクストリームライン（外周ギヤレール）に噛み合って超高速爆走！
+        // Phase 1: エクストリームライン（外周ギヤレール）に完全吸着して超高速爆走（絶対に場外しない）
         bey.xDashPhase = 'rail';
-        const targetRailR = 5.15;
+        const targetRailR = STADIUM_CONFIG.xLineTrackRadius;
         const radialErr = targetRailR - r;
-        const railSpeed = 20.5 + effFriction * 3.5;
-        bey.vel.x = tx * railSpeed + rx * radialErr * 10.0;
-        bey.vel.z = tz * railSpeed + rz * radialErr * 10.0;
+        const railSpeed = 19.5 + effFriction * 3.2;
+        bey.vel.x = tx * railSpeed + rx * radialErr * 16.0;
+        bey.vel.z = tz * railSpeed + rz * radialErr * 16.0;
       } else {
         // Phase 2: ギヤレールからスタジアムど真ん中 (0, 0) へ一直線にエクストリーム突撃ダイブ！
         if (bey.xDashPhase !== 'dive') {
@@ -721,7 +734,7 @@ export class MacroEngine {
           const dx = -bey.pos.x;
           const dz = -bey.pos.z;
           const dLen = Math.max(1e-4, Math.hypot(dx, dz));
-          const diveSpeed = 20.5 + effFriction * 3.4;
+          const diveSpeed = 19.8 + effFriction * 3.2;
           bey.vel.x = (dx / dLen) * diveSpeed;
           bey.vel.z = (dz / dLen) * diveSpeed;
         }
@@ -734,11 +747,11 @@ export class MacroEngine {
       // 通常時（非 X-DASH）：通常のすり鉢推進＋減衰
       const speed = Math.hypot(bey.vel.x, bey.vel.z);
       const linearDrag =
-        0.30 +
+        0.32 +
         effFriction * 0.22 +
         mods.anchorBrakeDrag +
         (bey.isScraping ? 1.8 : 0);
-      const quadDrag = 0.014 * speed;
+      const quadDrag = 0.015 * speed;
       const totalDrag = linearDrag + quadDrag;
       ax -= bey.vel.x * totalDrag;
       az -= bey.vel.z * totalDrag;
@@ -747,7 +760,7 @@ export class MacroEngine {
       bey.vel.z += az * dt;
     }
 
-    const maxSpeed = 34.0;
+    const maxSpeed = 28.5;
     const newSpeed = Math.hypot(bey.vel.x, bey.vel.z);
     if (newSpeed > maxSpeed) {
       const scale = maxSpeed / newSpeed;
@@ -782,69 +795,100 @@ export class MacroEngine {
       }
     }
 
-    // 5. 外周壁バウンド（迫力あるリバウンド帰還）・オーバーポケット（場外吹き飛び）判定
+    // 5. 外周ガード壁リバウンド・オーバーポケット（リップ段差突破）・稀な壁越えオーバー判定
     const nextR = Math.hypot(bey.pos.x, bey.pos.z);
     const maxWallR = STADIUM_CONFIG.bowlRadius - bey.radius * 0.62;
     if (nextR > maxWallR) {
       const angle = Math.atan2(bey.pos.z, bey.pos.x);
       const inPocket = isAngleInOverPocket(angle);
-      const radialOutVel =
-        (bey.vel.x * bey.pos.x + bey.vel.z * bey.pos.z) / Math.max(nextR, 1e-5);
+      const nx = bey.pos.x / nextR;
+      const nz = bey.pos.z / nextR;
+      const radialOutVel = bey.vel.x * nx + bey.vel.z * nz;
 
-      if (inPocket) {
-        if (
-          radialOutVel > 5.6 ||
-          bey.airOffsetY > 0.25 ||
-          nextR >= STADIUM_CONFIG.overRadius
-        ) {
+      // X-DASH 中はギヤレール完全ロックのため絶対に場外しない（自爆完全防止！）
+      if (bey.xDashTimer > 0) {
+        const clampedR = Math.min(maxWallR - 0.08, STADIUM_CONFIG.xLineTrackRadius + 0.18);
+        bey.pos.x = nx * clampedR;
+        bey.pos.z = nz * clampedR;
+        if (radialOutVel > 0) {
+          bey.vel.x -= 1.25 * radialOutVel * nx;
+          bey.vel.z -= 1.25 * radialOutVel * nz;
+        }
+      } else if (inPocket) {
+        // オーバーポケット：被弾ノックバック中で強烈な勢い（または空中打ち上げ）がある場合のみオーバーリップを突破！
+        const clearsOverLip =
+          bey.knockbackTimer > 0 &&
+          (radialOutVel > 10.2 ||
+            (bey.airOffsetY > 0.38 && radialOutVel > 7.6));
+        if (clearsOverLip) {
           bey.isOut = true;
-          bey.fallVelY = Math.max(1.8, bey.airVelY + radialOutVel * 0.32);
+          bey.fallVelY = Math.max(2.0, bey.airVelY + radialOutVel * 0.28);
           bey.xDashTimer = 0;
           bey.xDashPhase = 'none';
           return;
         }
-        const nx = bey.pos.x / nextR;
-        const nz = bey.pos.z / nextR;
+        // リップ段差に弾かれてギリギリ踏みとどまる（熱い攻防＆火花演出！）
         bey.pos.x = nx * maxWallR;
         bey.pos.z = nz * maxWallR;
         if (radialOutVel > 0) {
-          bey.vel.x -= (1 + WALL_RESTITUTION * 0.72) * radialOutVel * nx;
-          bey.vel.z -= (1 + WALL_RESTITUTION * 0.72) * radialOutVel * nz;
-        }
-      } else {
-        if (
-          (bey.airOffsetY > 0.65 && radialOutVel > 8.5) ||
-          (radialOutVel > 17.5 && nextR > STADIUM_CONFIG.overRadius)
-        ) {
-          bey.isOut = true;
-          bey.fallVelY = Math.max(2.6, bey.airVelY + 2.0);
-          bey.xDashTimer = 0;
-          bey.xDashPhase = 'none';
-          return;
-        }
-
-        const nx = bey.pos.x / nextR;
-        const nz = bey.pos.z / nextR;
-        bey.pos.x = nx * maxWallR;
-        bey.pos.z = nz * maxWallR;
-
-        if (radialOutVel > 0) {
-          bey.vel.x -= (1 + WALL_RESTITUTION) * radialOutVel * nx;
-          bey.vel.z -= (1 + WALL_RESTITUTION) * radialOutVel * nz;
-          bey.tiltVel.x += nx * radialOutVel * 0.045;
-          bey.tiltVel.z += nz * radialOutVel * 0.045;
-          bey.omega = Math.max(0, bey.omega - radialOutVel * 0.1);
-
+          bey.vel.x -= (1 + WALL_RESTITUTION * 0.78) * radialOutVel * nx;
+          bey.vel.z -= (1 + WALL_RESTITUTION * 0.78) * radialOutVel * nz;
+          bey.vel.x -= nx * 1.5;
+          bey.vel.z -= nz * 1.5;
           if (radialOutVel > 4.0) {
             this.state.recentActions.push({
               type: 'wall_bounce',
               beyId: bey.id,
               pos: {
                 x: nx * STADIUM_CONFIG.bowlRadius,
-                y: getStadiumHeight(STADIUM_CONFIG.bowlRadius) + bey.airOffsetY + 0.3,
+                y: getStadiumHeight(STADIUM_CONFIG.bowlRadius) + STADIUM_CONFIG.pocketLipHeight,
                 z: nz * STADIUM_CONFIG.bowlRadius,
               },
-              intensity: Math.min(1.6, radialOutVel * 0.12),
+              intensity: Math.min(1.4, radialOutVel * 0.12),
+            });
+          }
+        }
+      } else {
+        // 通常ガード壁：超高打ち上げ＆強ノックバックの「稀な」展開でのみ壁の上を超えるオーバー発生！
+        const clearsHighWall =
+          bey.knockbackTimer > 0 &&
+          bey.airOffsetY > 1.22 &&
+          radialOutVel > 12.2;
+        if (clearsHighWall) {
+          bey.isOut = true;
+          bey.fallVelY = Math.max(2.8, bey.airVelY + 1.8);
+          bey.xDashTimer = 0;
+          bey.xDashPhase = 'none';
+          return;
+        }
+
+        // 豪快な壁リバウンド（わずかに中心へ押し戻して中央再激突を生む！）
+        bey.pos.x = nx * maxWallR;
+        bey.pos.z = nz * maxWallR;
+
+        if (radialOutVel > 0) {
+          const tanX = -nz;
+          const tanZ = nx;
+          const tanV = bey.vel.x * tanX + bey.vel.z * tanZ;
+          const newRadial = -radialOutVel * WALL_RESTITUTION - 1.55;
+          const newTan = tanV * 0.84;
+          bey.vel.x = nx * newRadial + tanX * newTan;
+          bey.vel.z = nz * newRadial + tanZ * newTan;
+
+          bey.tiltVel.x += nx * radialOutVel * 0.04;
+          bey.tiltVel.z += nz * radialOutVel * 0.04;
+          bey.omega = Math.max(0, bey.omega - radialOutVel * 0.09);
+
+          if (radialOutVel > 3.8) {
+            this.state.recentActions.push({
+              type: 'wall_bounce',
+              beyId: bey.id,
+              pos: {
+                x: nx * STADIUM_CONFIG.bowlRadius,
+                y: getStadiumHeight(STADIUM_CONFIG.bowlRadius) + bey.airOffsetY + 0.32,
+                z: nz * STADIUM_CONFIG.bowlRadius,
+              },
+              intensity: Math.min(1.6, radialOutVel * 0.13),
             });
           }
         }
