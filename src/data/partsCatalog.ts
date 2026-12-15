@@ -25,6 +25,11 @@ export interface CatalogPartMeta {
   readonly sub: string;
   readonly accent: string;
   readonly modelPath: string;
+  readonly thumbPath: string;
+}
+
+export function getPartThumbUrl(partId: string): string {
+  return `${import.meta.env.BASE_URL}thumbs/${partId}.png`;
 }
 
 export const PART_DISPLAY_META: Record<
@@ -65,7 +70,7 @@ export const PART_DISPLAY_META: Record<
 
 export const ALL_CATALOG_PARTS: readonly CatalogPartMeta[] = [
   ...TOP_PARTS.map((p): CatalogPartMeta => {
-    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#94a3b8' };
     return {
       id: p.id,
       category: 'top',
@@ -74,10 +79,11 @@ export const ALL_CATALOG_PARTS: readonly CatalogPartMeta[] = [
       sub: m.sub,
       accent: m.accent,
       modelPath: p.modelPath,
+      thumbPath: getPartThumbUrl(p.id),
     };
   }),
   ...MID_PARTS.map((p): CatalogPartMeta => {
-    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#94a3b8' };
     return {
       id: p.id,
       category: 'mid',
@@ -86,10 +92,11 @@ export const ALL_CATALOG_PARTS: readonly CatalogPartMeta[] = [
       sub: m.sub,
       accent: m.accent,
       modelPath: p.modelPath,
+      thumbPath: getPartThumbUrl(p.id),
     };
   }),
   ...BOTTOM_PARTS.map((p): CatalogPartMeta => {
-    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#38bdf8' };
+    const m = PART_DISPLAY_META[p.id] ?? { title: p.name, sub: '', accent: '#94a3b8' };
     return {
       id: p.id,
       category: 'bottom',
@@ -98,6 +105,7 @@ export const ALL_CATALOG_PARTS: readonly CatalogPartMeta[] = [
       sub: m.sub,
       accent: m.accent,
       modelPath: p.modelPath,
+      thumbPath: getPartThumbUrl(p.id),
     };
   }),
 ];

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { STADIUM_CONFIG, getStadiumHeight } from '../physics/stadium';
 import type { DynamicCameraCue, MicroCameraFocus } from '../physics/types';
 
-export type CameraMode = 'customize' | 'assembling' | 'battle';
+export type CameraMode = 'showcase' | 'customize' | 'assembling' | 'battle';
 
 const BASE_FOV = 42;
 const MICRO_FOV = 42;
@@ -150,9 +150,13 @@ export class CameraDirector {
     let targetLerpRate = 9.0;
     let applyBattleSightlineGuard = false;
 
-    if (mode === 'customize') {
+    if (mode === 'customize' || mode === 'showcase') {
       this.desiredPos.copy(this.customizePos);
       this.desiredTarget.copy(this.customizeTarget);
+      if (mode === 'showcase') {
+        this.desiredPos.y += 0.22;
+        this.desiredTarget.y += 0.14;
+      }
       targetFov = CUSTOMIZE_FOV;
       posLerpRate = 8.0;
       targetLerpRate = 8.0;

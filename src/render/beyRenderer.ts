@@ -5,7 +5,7 @@ import { getStadiumHeight } from '../physics/stadium';
 import type { BeyId, BeyState, MatchPhase, Vec3 } from '../physics/types';
 import { graphicsConfig } from './graphicsConfig';
 
-export type RenderDisplayMode = 'customize' | 'assembling' | 'battle';
+export type RenderDisplayMode = 'showcase' | 'customize' | 'assembling' | 'battle';
 export type HighlightLayer = 'top' | 'mid' | 'bottom';
 
 export interface ShootSequenceVisual {
@@ -373,8 +373,8 @@ export class BeyRenderer {
         const midStackH = getMidStackHeight(bey.heightOffset);
         const assembledTopY = BOTTOM_CONNECT_Y + midStackH - TOP_SEAT_OVERLAP;
 
-        // 動画1風の3層分解浮遊（customize）→ 合体収束（assembling）
-        let explode = 1.0;
+        // 3層分解浮遊（customize）/ 合体展示（showcase）/ 合体収束（assembling）
+        let explode = displayMode === 'customize' ? 1.0 : 0.0;
         let snapBounce = 1.0;
         if (displayMode === 'assembling') {
           if (assembleProgress < 0.52) {
@@ -390,10 +390,12 @@ export class BeyRenderer {
         const floatY =
           displayMode === 'customize'
             ? 1.02 + Math.sin(this.showcaseAngle * 2.0) * 0.03
-            : 1.12;
+            : displayMode === 'showcase'
+              ? 1.18 + Math.sin(this.showcaseAngle * 1.6) * 0.035
+              : 1.12;
         visual.root.position.set(0, floatY, 0);
-        visual.root.scale.setScalar(1.16 * snapBounce);
-        visual.tiltGroup.rotation.set(0.26, 0, 0);
+        visual.root.scale.setScalar((displayMode === 'showcase' ? 1.24 : 1.16) * snapBounce);
+        visual.tiltGroup.rotation.set(displayMode === 'showcase' ? 0.30 : 0.26, 0, 0);
         visual.spinGroup.rotation.y = this.showcaseAngle;
 
         const botGap = -0.22 * explode;

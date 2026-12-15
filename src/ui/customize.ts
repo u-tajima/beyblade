@@ -3,6 +3,7 @@ import {
   MID_PARTS,
   PART_DISPLAY_META,
   TOP_PARTS,
+  getPartThumbUrl,
   resolveLoadout,
   type LoadoutSelection,
 } from '../data/partsCatalog';
@@ -16,7 +17,6 @@ export interface CustomizeCallbacks {
     activeLayer: HighlightLayer,
   ) => void;
   onConfirmAssemble: (selection: LoadoutSelection) => void;
-  onOpenGacha: () => void;
 }
 
 const TIP_WIDTH_JA = {
@@ -73,7 +73,6 @@ export class CustomizeOverlay {
   private readonly gimmickLine: HTMLDivElement;
   private readonly coinEl: HTMLSpanElement;
   private readonly collectionEl: HTMLSpanElement;
-  private readonly gachaBtn: HTMLButtonElement;
   private readonly lockToast: HTMLDivElement;
   private readonly tabButtons: Map<HighlightLayer, HTMLButtonElement> = new Map();
   private readonly cardsHost: HTMLDivElement;
@@ -95,31 +94,25 @@ export class CustomizeOverlay {
     this.callbacks = callbacks;
 
     this.root = document.createElement('div');
-    this.root.className = 'customize-root';
+    this.root.className = 'customize-root hidden';
 
     this.root.innerHTML = `
-      <div class="cyber-corners" aria-hidden="true"></div>
-
       <section class="custom-top">
         <div class="custom-topbar">
           <div class="custom-header-left">
-            <span class="custom-badge">CUSTOMIZE</span>
-            <span class="custom-collection" data-role="custom-collection">6/27</span>
+            <span class="custom-badge">CUSTOM</span>
+            <span class="collection-chip" data-role="custom-collection">6/27</span>
           </div>
           <div class="custom-header-right">
             <div class="coin-pill coin-pill-sm">
-              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true">
-                <circle cx="10" cy="10" r="8" fill="#fbbf24" stroke="#fef08a" stroke-width="1.5" />
-                <polygon points="10,4.5 13.5,10 10,15.5 6.5,10" fill="#78350f" />
+              <svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" fill="#d4af37" stroke="#f5e6a3" stroke-width="1.4" />
+                <polygon points="10,4.8 13.2,10 10,15.2 6.8,10" fill="#5c4310" />
               </svg>
-              <span data-role="custom-coins">1500</span>
+              <span data-role="custom-coins">1,500</span>
             </div>
-            <button type="button" class="open-gacha-btn" data-role="open-gacha-btn">
-              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <polygon points="10,2 17,6 17,14 10,18 3,14 3,6" />
-                <circle cx="10" cy="10" r="2.6" fill="currentColor" />
-              </svg>
-              <span>GACHA</span>
+            <button type="button" class="custom-battle-mini" data-role="confirm-btn">
+              <span>出撃</span>
             </button>
           </div>
         </div>
@@ -144,7 +137,7 @@ export class CustomizeOverlay {
         </div>
       </section>
 
-      <div class="lock-toast hidden" data-role="lock-toast">ガチャでパーツを解放しよう</div>
+      <div class="lock-toast hidden" data-role="lock-toast">ガチャで解放できます</div>
 
       <section class="custom-bottom">
         <div class="layer-tabs" data-role="layer-tabs">
@@ -152,12 +145,7 @@ export class CustomizeOverlay {
           <button type="button" class="layer-tab" data-layer="mid">MID</button>
           <button type="button" class="layer-tab" data-layer="bottom">BOT</button>
         </div>
-        <div class="part-cards" data-role="part-cards"></div>
-        <div class="custom-actions">
-          <button type="button" class="confirm-btn" data-role="confirm-btn">
-            <span>バトルへ決定</span>
-          </button>
-        </div>
+        <div class="part-thumb-grid" data-role="part-cards"></div>
       </section>
     `;
 
@@ -179,7 +167,6 @@ export class CustomizeOverlay {
     this.gimmickLine = this.mustQuery<HTMLDivElement>('[data-role="gimmick-line"]');
     this.coinEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-coins"]');
     this.collectionEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-collection"]');
-    this.gachaBtn = this.mustQuery<HTMLButtonElement>('[data-role="open-gacha-btn"]');
     this.lockToast = this.mustQuery<HTMLDivElement>('[data-role="lock-toast"]');
     this.cardsHost = this.mustQuery<HTMLDivElement>('[data-role="part-cards"]');
 
@@ -192,10 +179,6 @@ export class CustomizeOverlay {
         this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
       });
     }
-
-    this.gachaBtn.addEventListener('click', () => {
-      this.callbacks.onOpenGacha();
-    });
 
     this.mustQuery<HTMLButtonElement>('[data-role="confirm-btn"]').addEventListener(
       'click',
@@ -213,6 +196,12 @@ export class CustomizeOverlay {
 
   public getActiveLayer(): HighlightLayer {
     return this.activeLayer;
+  }
+
+  public setActiveLayer(layer: HighlightLayer): void {
+    this.activeLayer = layer;
+    this.renderTabsAndCards();
+    this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
   }
 
   public equipPart(layer: HighlightLayer, partId: string): void {
@@ -248,104 +237,119 @@ export class CustomizeOverlay {
     this.assembleBanner.classList.toggle('hidden', !visible);
   }
 
-  private showLockToast(partTitle: string): void {
-    this.lockToast.textContent = `「${partTitle}」は未所持 — GACHA で解放！`;
+  private renderStats(): void {
+    const pct = computeStatsPercent(this.selection);
+    this.statBars.atk.style.width = `${pct.atk}%`;
+    this.statBars.def.style.width = `${pct.def}%`;
+    this.statBars.sta.style.width = `${pct.sta}%`;
+    this.statBars.bst.style.width = `${pct.bst}%`;
+
+    const loadout = resolveLoadout(this.selection);
+    const midSkill = GIMMICK_META[loadout.mid.gimmickId];
+    const botDesc = `${TIP_WIDTH_JA[loadout.bottom.tipWidth]}${TIP_MATERIAL_JA[loadout.bottom.tipMaterial]}`;
+    this.gimmickLine.textContent = `高さ${loadout.mid.heightLabel}・${midSkill.shortLabel}・${botDesc}`;
+  }
+
+  private renderTabsAndCards(): void {
+    for (const [layer, btn] of this.tabButtons) {
+      btn.classList.toggle('active', layer === this.activeLayer);
+    }
+
+    this.cardsHost.innerHTML = '';
+
+    const rawItems =
+      this.activeLayer === 'top'
+        ? TOP_PARTS.map((p) => ({
+            id: p.id,
+            rarity: p.rarity,
+            selected: p.id === this.selection.topId,
+            owned: this.store.isOwned(p.id),
+          }))
+        : this.activeLayer === 'mid'
+          ? MID_PARTS.map((p) => ({
+              id: p.id,
+              rarity: p.rarity,
+              selected: p.id === this.selection.midId,
+              owned: this.store.isOwned(p.id),
+            }))
+          : BOTTOM_PARTS.map((p) => ({
+              id: p.id,
+              rarity: p.rarity,
+              selected: p.id === this.selection.bottomId,
+              owned: this.store.isOwned(p.id),
+            }));
+
+    // 所持パーツを優先して前に並べる
+    const items = [...rawItems].sort((a, b) => Number(b.owned) - Number(a.owned));
+
+    for (const item of items) {
+      const meta = PART_DISPLAY_META[item.id] ?? {
+        title: item.id,
+        sub: '',
+        accent: '#94a3b8',
+      };
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      const rarityLower = item.rarity.toLowerCase();
+      tile.className = [
+        'part-tile',
+        `rarity-${rarityLower}`,
+        item.selected ? 'selected' : '',
+        item.owned ? '' : 'locked',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      tile.dataset.partId = item.id;
+      tile.setAttribute('aria-label', meta.title);
+
+      const lockIcon = item.owned
+        ? ''
+        : `<span class="part-tile-lock" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="9" width="12" height="8" rx="2" />
+              <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+            </svg>
+          </span>`;
+
+      tile.innerHTML = `
+        <span class="rarity-pill rarity-${rarityLower}">${item.rarity}</span>
+        ${lockIcon}
+        <div class="part-tile-art">
+          <img src="${getPartThumbUrl(item.id)}" alt="${meta.title}" loading="lazy" />
+        </div>
+        <span class="part-tile-label">${meta.title}</span>
+      `;
+
+      tile.addEventListener('click', () => {
+        if (!item.owned) {
+          this.showLockToast();
+          return;
+        }
+        if (this.activeLayer === 'top') {
+          this.selection = { ...this.selection, topId: item.id };
+        } else if (this.activeLayer === 'mid') {
+          this.selection = { ...this.selection, midId: item.id };
+        } else {
+          this.selection = { ...this.selection, bottomId: item.id };
+        }
+        this.renderStats();
+        this.renderTabsAndCards();
+        this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+      });
+
+      this.cardsHost.appendChild(tile);
+    }
+  }
+
+  private showLockToast(): void {
     this.lockToast.classList.remove('hidden');
-    this.gachaBtn.classList.remove('pulse-hint');
-    void this.gachaBtn.offsetWidth;
-    this.gachaBtn.classList.add('pulse-hint');
     if (this.toastTimerId !== null) {
       window.clearTimeout(this.toastTimerId);
     }
     this.toastTimerId = window.setTimeout(() => {
       this.toastTimerId = null;
       this.lockToast.classList.add('hidden');
-    }, 1800);
-  }
-
-  private renderTabsAndCards(): void {
-    for (const [layer, btn] of this.tabButtons.entries()) {
-      btn.classList.toggle('active', layer === this.activeLayer);
-    }
-
-    const list =
-      this.activeLayer === 'top'
-        ? TOP_PARTS
-        : this.activeLayer === 'mid'
-          ? MID_PARTS
-          : BOTTOM_PARTS;
-    const selectedId =
-      this.activeLayer === 'top'
-        ? this.selection.topId
-        : this.activeLayer === 'mid'
-          ? this.selection.midId
-          : this.selection.bottomId;
-
-    // 所持パーツを先に並べて見つけやすくする
-    const sorted = [...list].sort((a, b) => {
-      const ao = this.store.isOwned(a.id) ? 0 : 1;
-      const bo = this.store.isOwned(b.id) ? 0 : 1;
-      return ao - bo;
-    });
-
-    this.cardsHost.innerHTML = '';
-    for (const part of sorted) {
-      const owned = this.store.isOwned(part.id);
-      const card = document.createElement('button');
-      card.type = 'button';
-      const rarityCls = `rarity-${part.rarity.toLowerCase()}`;
-      card.className = `part-card ${rarityCls}${part.id === selectedId ? ' selected' : ''}${owned ? '' : ' locked'}`;
-      card.dataset.partId = part.id;
-      const meta = PART_DISPLAY_META[part.id] ?? {
-        title: part.name,
-        sub: '',
-        accent: '#38bdf8',
-      };
-      card.style.setProperty('--part-accent', meta.accent);
-      const lockIcon = owned
-        ? ''
-        : `<span class="part-lock-icon" aria-hidden="true"><svg viewBox="0 0 20 20" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg></span>`;
-      card.innerHTML = `
-        <span class="part-card-bar" aria-hidden="true"></span>
-        <span class="part-card-head">
-          <span class="rarity-pill ${rarityCls}">${part.rarity}</span>
-          ${lockIcon}
-        </span>
-        <span class="part-card-title">${meta.title}</span>
-        <span class="part-card-sub">${owned ? meta.sub : 'ガチャで解放'}</span>
-      `;
-      card.addEventListener('click', () => {
-        if (!owned) {
-          this.showLockToast(meta.title);
-          return;
-        }
-        if (this.activeLayer === 'top') {
-          this.selection = { ...this.selection, topId: part.id };
-        } else if (this.activeLayer === 'mid') {
-          this.selection = { ...this.selection, midId: part.id };
-        } else {
-          this.selection = { ...this.selection, bottomId: part.id };
-        }
-        this.renderStats();
-        this.renderTabsAndCards();
-        this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
-      });
-      this.cardsHost.appendChild(card);
-    }
-  }
-
-  private renderStats(): void {
-    const stats = computeStatsPercent(this.selection);
-    this.statBars.atk.style.transform = `scaleX(${(stats.atk / 100).toFixed(2)})`;
-    this.statBars.def.style.transform = `scaleX(${(stats.def / 100).toFixed(2)})`;
-    this.statBars.sta.style.transform = `scaleX(${(stats.sta / 100).toFixed(2)})`;
-    this.statBars.bst.style.transform = `scaleX(${(stats.bst / 100).toFixed(2)})`;
-
-    const loadout = resolveLoadout(this.selection);
-    const midSkill = GIMMICK_META[loadout.mid.gimmickId].nameJa;
-    const widthJa = TIP_WIDTH_JA[loadout.bottom.tipWidth];
-    const matJa = TIP_MATERIAL_JA[loadout.bottom.tipMaterial];
-    this.gimmickLine.textContent = `高さ${loadout.mid.heightLabel}・${midSkill}・${widthJa}${matJa}`;
+    }, 1500);
   }
 
   private mustQuery<T extends Element>(selector: string): T {
