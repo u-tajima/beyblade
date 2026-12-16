@@ -24,7 +24,8 @@ export interface HudCallbacks {
   onFieldPointerUp: (clientX: number, clientY: number, pointerId: number) => void;
   onGimmickTrigger: (slot: GimmickSlot) => void;
   onReset: () => void;
-  onOpenCustomize: () => void;
+  onRematch: () => void;
+  onOpenHome: () => void;
   onOpenGacha: () => void;
 }
 
@@ -63,6 +64,7 @@ export class Hud {
   private readonly hitCounterEl: HTMLDivElement;
   private readonly playerFill: HTMLDivElement;
   private readonly cpuFill: HTMLDivElement;
+  private readonly cpuLabelEl: HTMLSpanElement;
   private readonly playerBurstFill: HTMLDivElement;
   private readonly cpuBurstFill: HTMLDivElement;
 
@@ -169,7 +171,7 @@ export class Hud {
         </div>
         <div class="gauge-group gauge-cpu">
           <div class="gauge-head gauge-head-right">
-            <span class="gauge-label">CPU</span>
+            <span class="gauge-label" data-role="cpu-label">CPU</span>
             <span class="gauge-dot dot-cpu"></span>
           </div>
           <div class="gauge-track">
@@ -188,28 +190,28 @@ export class Hud {
           <div class="result-ribbon" data-role="result-finish">バーストフィニッシュ</div>
           <div class="result-winner" data-role="result-winner">WINNER</div>
           <div class="result-reward" data-role="result-reward">
-            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-              <circle cx="10" cy="10" r="8" fill="#fbbf24" stroke="#fef08a" stroke-width="1.5" />
-              <polygon points="10,4.5 13.5,10 10,15.5 6.5,10" fill="#78350f" />
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
+              <polygon points="10,2 17.5,8.2 10,18 2.5,8.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.3" />
+              <polygon points="10,2 13.4,8.2 10,18 6.6,8.2" fill="rgba(224,242,254,0.45)" />
             </svg>
-            <span data-role="result-reward-text">+180 COIN</span>
+            <span data-role="result-reward-text">+10 ダイヤ</span>
           </div>
           <div class="result-actions">
-            <button type="button" class="cyber-btn-secondary" data-role="result-custom-btn">CUSTOM</button>
-            <button type="button" class="cyber-btn-gacha" data-role="result-gacha-btn">GACHA</button>
-            <button type="button" class="confirm-btn result-rematch-btn" data-role="rematch-btn">REMATCH</button>
+            <button type="button" class="cyber-btn-secondary" data-role="result-home-btn">ホーム</button>
+            <button type="button" class="cyber-btn-gacha" data-role="result-gacha-btn">ガチャ</button>
+            <button type="button" class="confirm-btn result-rematch-btn" data-role="rematch-btn">次の対戦へ</button>
           </div>
         </div>
       </div>
 
       <footer class="hud-bottom">
         <div class="ready-bar" data-role="ready-bar">
-          <button type="button" class="mini-custom-btn" data-role="open-custom-btn">
+          <button type="button" class="mini-custom-btn" data-role="open-home-btn">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              <path d="M3 10.5L12 3l9 7.5" />
+              <path d="M5.5 9.8V20h13V9.8" />
             </svg>
-            <span>CUSTOM</span>
+            <span>HOME</span>
           </button>
           <div class="ready-prompt">
             <span class="prompt-pulse" aria-hidden="true"></span>
@@ -281,6 +283,7 @@ export class Hud {
     this.hitCounterEl = this.mustQuery<HTMLDivElement>('[data-role="hit-counter"]');
     this.playerFill = this.mustQuery<HTMLDivElement>('[data-role="player-fill"]');
     this.cpuFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-fill"]');
+    this.cpuLabelEl = this.mustQuery<HTMLSpanElement>('[data-role="cpu-label"]');
     this.playerBurstFill = this.mustQuery<HTMLDivElement>('[data-role="player-burst"]');
     this.cpuBurstFill = this.mustQuery<HTMLDivElement>('[data-role="cpu-burst"]');
 
@@ -324,9 +327,9 @@ export class Hud {
     this.shootPad.addEventListener('pointerup', finishPointer);
     this.shootPad.addEventListener('pointercancel', finishPointer);
 
-    this.mustQuery<HTMLButtonElement>('[data-role="open-custom-btn"]').addEventListener(
+    this.mustQuery<HTMLButtonElement>('[data-role="open-home-btn"]').addEventListener(
       'click',
-      () => callbacks.onOpenCustomize(),
+      () => callbacks.onOpenHome(),
     );
 
     this.midSkillBtn.addEventListener('click', () => {
@@ -340,12 +343,12 @@ export class Hud {
 
     this.mustQuery<HTMLButtonElement>('[data-role="rematch-btn"]').addEventListener(
       'click',
-      () => callbacks.onReset(),
+      () => callbacks.onRematch(),
     );
 
-    this.mustQuery<HTMLButtonElement>('[data-role="result-custom-btn"]').addEventListener(
+    this.mustQuery<HTMLButtonElement>('[data-role="result-home-btn"]').addEventListener(
       'click',
-      () => callbacks.onOpenCustomize(),
+      () => callbacks.onOpenHome(),
     );
 
     this.mustQuery<HTMLButtonElement>('[data-role="result-gacha-btn"]').addEventListener(
@@ -354,8 +357,12 @@ export class Hud {
     );
   }
 
-  public setBattleRewardCoins(rewardCoins: number, totalCoins: number): void {
-    this.resultRewardEl.textContent = `+${rewardCoins} COIN（所持 ${totalCoins.toLocaleString()}）`;
+  public setOpponentName(handle: string): void {
+    this.cpuLabelEl.textContent = handle;
+  }
+
+  public setBattleRewardDiamonds(rewardDiamonds: number, totalDiamonds: number): void {
+    this.resultRewardEl.textContent = `+${rewardDiamonds} ダイヤ（所持 ${totalDiamonds.toLocaleString()}）`;
   }
 
   public setVisible(visible: boolean): void {

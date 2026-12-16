@@ -349,14 +349,22 @@ export class MacroEngine {
   }
 
   /**
+   * マッチングで決定した CPU ライバルの装備を明示的に設定する
+   */
+  public setCpuSelection(selection: LoadoutSelection): void {
+    this.cpuSelection = { ...selection };
+    this.rollCpuLaunchPlan();
+  }
+
+  /**
    * 試合開始前（シュート待機状態）へリセット
-   * 1試合終了後のリマッチ時は次の CPU ライバル構成へローテーションし、射出位置も自由に再選定する
    */
   public resetToReady(
     playerTiltDeg: number,
     playerSelection: LoadoutSelection = getDefaultSelection('player'),
+    rotateCpuIfFinished = false,
   ): void {
-    if (this.state.phase === 'finished') {
+    if (rotateCpuIfFinished && this.state.phase === 'finished') {
       this.cpuRivalIndex += 1;
       this.cpuSelection = getCpuRivalSelection(this.cpuRivalIndex);
     }

@@ -8,15 +8,16 @@ import type { PlayerProgressStore } from '../data/playerProgress';
 import type { HighlightLayer } from '../render/beyRenderer';
 
 export interface HomeOverlayCallbacks {
-  onStartBattle: () => void;
+  onStartMatchmaking: () => void;
   onInspectLayer: (layer: HighlightLayer) => void;
   onReturnToTitle: () => void;
 }
 
 export class HomeOverlay {
   private readonly root: HTMLDivElement;
-  private readonly coinEl: HTMLSpanElement;
+  private readonly diamondEl: HTMLSpanElement;
   private readonly collectionEl: HTMLSpanElement;
+  private readonly rankEl: HTMLSpanElement;
   private readonly loadoutNameEl: HTMLDivElement;
   private readonly slotImgs: Record<HighlightLayer, HTMLImageElement>;
   private readonly slotRarities: Record<HighlightLayer, HTMLSpanElement>;
@@ -41,20 +42,21 @@ export class HomeOverlay {
           <button type="button" class="home-title-btn" data-role="home-title-btn" aria-label="タイトルへ戻る">
             <span class="home-brand-name">X-BLADE</span>
           </button>
+          <span class="collection-chip" data-role="home-rank">RANK B</span>
           <span class="collection-chip" data-role="home-collection">6 / 27</span>
         </div>
-        <div class="coin-pill">
+        <div class="diamond-pill">
           <svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true">
-            <circle cx="10" cy="10" r="8" fill="#d4af37" stroke="#f5e6a3" stroke-width="1.4" />
-            <polygon points="10,4.8 13.2,10 10,15.2 6.8,10" fill="#5c4310" />
+            <polygon points="10,2 17.5,8.2 10,18 2.5,8.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.3" />
+            <polygon points="10,2 13.4,8.2 10,18 6.6,8.2" fill="rgba(224,242,254,0.45)" />
           </svg>
-          <span data-role="home-coins">1,500</span>
+          <span data-role="home-diamonds">150</span>
         </div>
       </header>
 
       <section class="home-bottom">
         <div class="home-loadout-head">
-          <span class="home-loadout-eyebrow">EQUIPPED</span>
+          <span class="home-loadout-eyebrow">ASSEMBLED</span>
           <div class="home-loadout-name" data-role="home-loadout-name">DRAKE</div>
         </div>
 
@@ -78,15 +80,16 @@ export class HomeOverlay {
 
         <button type="button" class="home-battle-btn" data-role="home-battle-btn">
           <span class="home-battle-main">バトル出撃</span>
-          <span class="home-battle-sub">BATTLE START</span>
+          <span class="home-battle-sub">ONLINE MATCH</span>
         </button>
       </section>
     `;
 
     container.appendChild(this.root);
 
-    this.coinEl = this.mustQuery<HTMLSpanElement>('[data-role="home-coins"]');
+    this.diamondEl = this.mustQuery<HTMLSpanElement>('[data-role="home-diamonds"]');
     this.collectionEl = this.mustQuery<HTMLSpanElement>('[data-role="home-collection"]');
+    this.rankEl = this.mustQuery<HTMLSpanElement>('[data-role="home-rank"]');
     this.loadoutNameEl = this.mustQuery<HTMLDivElement>('[data-role="home-loadout-name"]');
     this.slotImgs = {
       top: this.mustQuery<HTMLImageElement>('[data-slot-img="top"]'),
@@ -101,7 +104,7 @@ export class HomeOverlay {
 
     this.mustQuery<HTMLButtonElement>('[data-role="home-battle-btn"]').addEventListener(
       'click',
-      () => callbacks.onStartBattle(),
+      () => callbacks.onStartMatchmaking(),
     );
 
     this.mustQuery<HTMLButtonElement>('[data-role="home-title-btn"]').addEventListener(
@@ -129,8 +132,9 @@ export class HomeOverlay {
   public refresh(selection: LoadoutSelection): void {
     this.selection = { ...selection };
     const snap = this.store.getSnapshot();
-    this.coinEl.textContent = snap.coins.toLocaleString();
+    this.diamondEl.textContent = snap.diamonds.toLocaleString();
     this.collectionEl.textContent = `${snap.ownedCount} / ${snap.totalParts}`;
+    this.rankEl.textContent = snap.rankLabel;
 
     const loadout = resolveLoadout(this.selection);
     const topMeta = PART_DISPLAY_META[loadout.top.id];

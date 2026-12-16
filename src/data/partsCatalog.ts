@@ -32,6 +32,11 @@ export function getPartThumbUrl(partId: string): string {
   return `${import.meta.env.BASE_URL}thumbs/${partId}.png`;
 }
 
+export function getGachaVideoUrl(rarity: PartRarity): string {
+  const tier = rarity === 'SSR' ? 'ssr' : rarity === 'SR' ? 'sr' : 'std';
+  return `${import.meta.env.BASE_URL}videos/gacha_${tier}.mp4`;
+}
+
 export const PART_DISPLAY_META: Record<
   string,
   { title: string; sub: string; accent: string }
@@ -173,6 +178,82 @@ export const CPU_RIVAL_PRESETS: readonly LoadoutSelection[] = [
     bottomId: 'bottom_xtreme_rubber',
   },
 ];
+
+export interface CpuRivalProfile {
+  readonly id: string;
+  readonly handle: string;
+  readonly rank: string;
+  readonly rating: number;
+  readonly styleLabel: string;
+  readonly loadout: LoadoutSelection;
+}
+
+export const CPU_RIVAL_PROFILES: readonly CpuRivalProfile[] = [
+  {
+    id: 'rival_kai',
+    handle: 'KAI_STRIKER',
+    rank: 'RANK B',
+    rating: 1185,
+    styleLabel: 'バランス・標準',
+    loadout: CPU_RIVAL_PRESETS[0],
+  },
+  {
+    id: 'rival_ren',
+    handle: 'REN_VORTEX',
+    rank: 'RANK B+',
+    rating: 1265,
+    styleLabel: '超低重心・速攻',
+    loadout: CPU_RIVAL_PRESETS[1],
+  },
+  {
+    id: 'rival_sora',
+    handle: 'SORA_ZERO',
+    rank: 'RANK A',
+    rating: 1380,
+    styleLabel: '爆速ターボ・ラバー',
+    loadout: CPU_RIVAL_PRESETS[2],
+  },
+  {
+    id: 'rival_kuro',
+    handle: 'KURO_FANG',
+    rank: 'RANK A',
+    rating: 1410,
+    styleLabel: '重装甲・鉄壁',
+    loadout: CPU_RIVAL_PRESETS[3],
+  },
+  {
+    id: 'rival_leo',
+    handle: 'LEO_TITAN',
+    rank: 'RANK A+',
+    rating: 1490,
+    styleLabel: '超持久・細メタル',
+    loadout: CPU_RIVAL_PRESETS[4],
+  },
+  {
+    id: 'rival_yuki',
+    handle: 'YUKI_CHRONO',
+    rank: 'RANK S',
+    rating: 1620,
+    styleLabel: '時空ギア・黄金軸',
+    loadout: CPU_RIVAL_PRESETS[5],
+  },
+  {
+    id: 'rival_ash',
+    handle: 'ASH_BAHAMUT',
+    rank: 'RANK S',
+    rating: 1680,
+    styleLabel: '竜神超強打・極太',
+    loadout: CPU_RIVAL_PRESETS[6],
+  },
+];
+
+export function pickRandomRivalProfile(excludeId?: string): CpuRivalProfile {
+  const candidates = excludeId
+    ? CPU_RIVAL_PROFILES.filter((r) => r.id !== excludeId)
+    : CPU_RIVAL_PROFILES;
+  const list = candidates.length > 0 ? candidates : CPU_RIVAL_PROFILES;
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 export function getCpuRivalSelection(index: number): LoadoutSelection {
   const safeIdx =

@@ -1,5 +1,5 @@
 import './style.css';
-import { getDefaultSelection, type LoadoutSelection } from './data/partsCatalog';
+import type { CpuRivalProfile, LoadoutSelection } from './data/partsCatalog';
 import { PlayerProgressStore } from './data/playerProgress';
 import { MacroEngine, MAX_FRAME_DT } from './physics/macroEngine';
 import { getStadiumHeight } from './physics/stadium';
@@ -18,6 +18,7 @@ import { CustomizeOverlay } from './ui/customize';
 import { GachaOverlay } from './ui/gacha';
 import { HomeOverlay } from './ui/homeOverlay';
 import { Hud, type ShootCutInRank, type ShootHudState } from './ui/hud';
+import { MatchmakingOverlay } from './ui/matchmaking';
 import { TitleScreen } from './ui/titleScreen';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -45,7 +46,8 @@ const beyRenderer = new BeyRenderer(sceneManager.scene);
 const vfxManager = new VfxManager(sceneManager.scene);
 
 let appMode: RenderDisplayMode = 'showcase';
-let currentSelection: LoadoutSelection = getDefaultSelection('player');
+let assembledSelection: LoadoutSelection = progressStore.getAssembledLoadout();
+let previewSelection: LoadoutSelection = { ...assembledSelection };
 let highlightLayer: HighlightLayer = 'top';
 let assembleTimer = 0;
 let assembleSnapped = false;
@@ -209,7 +211,7 @@ function executeShootFromDrop(inShootBeat: boolean, isTimeout = false): void {
   burstExplodedFlags = [false, false];
   rewardedCurrentMatch = false;
 
-  engine.launch(params.tiltDeg, currentSelection, {
+  engine.launch(params.tiltDeg, assembledSelection, {
     spawnPos,
     launchDir: params.launchDir,
     power: timingPower,
@@ -222,10 +224,12 @@ function executeShootFromDrop(inShootBeat: boolean, isTimeout = false): void {
 
 const openTitleScreen = (): void => {
   resetShootSequence();
+  matchmakingOverlay.stopAndHide();
   vfxManager.clearTrails();
   burstExplodedFlags = [false, false];
   rewardedCurrentMatch = false;
-  engine.resetToReady(14, currentSelection);
+  previewSelection = { ...assembledSelection };
+  engine.resetToReady(14, assembledSelection);
   appMode = 'showcase';
   titleScreen.setVisible(true);
   bottomNav.setVisible(false);
@@ -238,12 +242,18 @@ const openTitleScreen = (): void => {
 };
 
 const openMainTab = (tab: MainTabId): void => {
-  if (gachaOverlay.isBusy()) return;
+  if (gachaOverlay.isBusy() || appMode === 'assembling') return;
   resetShootSequence();
+  matchmakingOverlay.stopAndHide();
   vfxManager.clearTrails();
   burstExplodedFlags = [false, false];
   rewardedCurrentMatch = false;
-  engine.resetToReady(14, currentSelection);
+
+  if (tab !== 'custom') {
+    previewSelection = { ...assembledSelection };
+    customizeOverlay.syncDraftToAssembled();
+  }
+  engine.resetToReady(14, tab === 'custom' ? previewSelection : assembledSelection);
 
   appMode = tab === 'custom' ? 'customize' : 'showcase';
   titleScreen.setVisible(false);
@@ -256,7 +266,7 @@ const openMainTab = (tab: MainTabId): void => {
   hud.setVisible(false);
 
   if (tab === 'home') {
-    homeOverlay.refresh(currentSelection);
+    homeOverlay.refresh(assembledSelection);
   } else if (tab === 'custom') {
     customizeOverlay.refresh();
   } else {
@@ -265,13 +275,12 @@ const openMainTab = (tab: MainTabId): void => {
   cameraDirector.snapToCustomize();
 };
 
-const startBattleSequence = (): void => {
+const startMatchmakingFlow = (): void => {
   resetShootSequence();
+  vfxManager.clearTrails();
+  burstExplodedFlags = [false, false];
   rewardedCurrentMatch = false;
-  engine.resetToReady(14, currentSelection);
-  appMode = 'assembling';
-  assembleTimer = 0;
-  assembleSnapped = false;
+  appMode = 'showcase';
   titleScreen.setVisible(false);
   bottomNav.setVisible(false);
   homeOverlay.setVisible(false);
@@ -279,6 +288,40 @@ const startBattleSequence = (): void => {
   customizeOverlay.setAssembleBannerVisible(false);
   gachaOverlay.setVisible(false);
   hud.setVisible(false);
+  matchmakingOverlay.start(assembledSelection);
+};
+
+const enterBattleWithRival = (rival: CpuRivalProfile): void => {
+  resetShootSequence();
+  vfxManager.clearTrails();
+  burstExplodedFlags = [false, false];
+  rewardedCurrentMatch = false;
+  engine.setCpuSelection(rival.loadout);
+  engine.resetToReady(14, assembledSelection, false);
+  hud.setOpponentName(rival.handle);
+  hud.resetHitCounter();
+  appMode = 'battle';
+  bottomNav.setVisible(false);
+  homeOverlay.setVisible(false);
+  customizeOverlay.setVisible(false);
+  gachaOverlay.setVisible(false);
+  hud.setVisible(true);
+  cameraDirector.snapToOverview();
+};
+
+const startCustomAssemblePreview = (selection: LoadoutSelection): void => {
+  assembledSelection = { ...selection };
+  previewSelection = { ...selection };
+  progressStore.setAssembledLoadout(assembledSelection);
+  homeOverlay.refresh(assembledSelection);
+  engine.setReadyPreview(14, assembledSelection);
+
+  appMode = 'assembling';
+  assembleTimer = 0;
+  assembleSnapped = false;
+  customizeOverlay.setVisible(false);
+  customizeOverlay.setAssembleBannerVisible(false);
+  bottomNav.setVisible(false);
 };
 
 const titleScreen = new TitleScreen(app, {
@@ -287,9 +330,18 @@ const titleScreen = new TitleScreen(app, {
   },
 });
 
-const homeOverlay = new HomeOverlay(app, currentSelection, progressStore, {
-  onStartBattle: () => {
-    startBattleSequence();
+const matchmakingOverlay = new MatchmakingOverlay(app, progressStore, {
+  onCancel: () => {
+    openMainTab('home');
+  },
+  onMatchReady: (rival) => {
+    enterBattleWithRival(rival);
+  },
+});
+
+const homeOverlay = new HomeOverlay(app, assembledSelection, progressStore, {
+  onStartMatchmaking: () => {
+    startMatchmakingFlow();
   },
   onInspectLayer: (layer) => {
     openMainTab('custom');
@@ -303,7 +355,7 @@ const homeOverlay = new HomeOverlay(app, currentSelection, progressStore, {
 const gachaOverlay = new GachaOverlay(app, progressStore, {
   onPullCompleted: () => {
     customizeOverlay.refresh();
-    homeOverlay.refresh(currentSelection);
+    homeOverlay.refresh(assembledSelection);
   },
   onEquipPulledPart: (category, partId) => {
     openMainTab('custom');
@@ -311,16 +363,14 @@ const gachaOverlay = new GachaOverlay(app, progressStore, {
   },
 });
 
-const customizeOverlay = new CustomizeOverlay(app, currentSelection, progressStore, {
-  onSelectionChange: (selection, activeLayer) => {
-    currentSelection = selection;
+const customizeOverlay = new CustomizeOverlay(app, assembledSelection, progressStore, {
+  onDraftChange: (selection, activeLayer) => {
+    previewSelection = { ...selection };
     highlightLayer = activeLayer;
-    engine.setReadyPreview(14, currentSelection);
-    homeOverlay.refresh(currentSelection);
+    engine.setReadyPreview(14, previewSelection);
   },
-  onConfirmAssemble: (selection) => {
-    currentSelection = selection;
-    startBattleSequence();
+  onAssembleConfirm: (selection) => {
+    startCustomAssemblePreview(selection);
   },
 });
 
@@ -410,11 +460,14 @@ const hud = new Hud(app, {
     vfxManager.clearTrails();
     burstExplodedFlags = [false, false];
     rewardedCurrentMatch = false;
-    engine.resetToReady(14, currentSelection);
+    engine.resetToReady(14, assembledSelection, false);
     cameraDirector.snapToOverview();
   },
-  onOpenCustomize: () => {
-    openMainTab('custom');
+  onRematch: () => {
+    startMatchmakingFlow();
+  },
+  onOpenHome: () => {
+    openMainTab('home');
   },
   onOpenGacha: () => {
     openMainTab('gacha');
@@ -464,10 +517,14 @@ const animate = (now: number): void => {
     );
 
     if (assembleProgress >= 1) {
-      appMode = 'battle';
+      // カスタマイズのアセンブル演出完了後はバトルへ行かずカスタム画面へ復帰（ホームタブから出撃）
+      appMode = 'customize';
       vfxManager.updateAssembleEffect(false, 0, { x: 0, y: 0, z: 0 }, false);
       customizeOverlay.setAssembleBannerVisible(false);
-      hud.setVisible(true);
+      customizeOverlay.setVisible(true);
+      bottomNav.setVisible(true);
+      bottomNav.setActiveTab('custom');
+      customizeOverlay.showToast('アセンブル完了！ホームから出撃できます');
     }
   } else {
     vfxManager.updateAssembleEffect(false, 0, { x: 0, y: 0, z: 0 }, false);
@@ -674,9 +731,9 @@ const animate = (now: number): void => {
         world.result.winner,
         world.result.finishType,
       );
-      hud.setBattleRewardCoins(earned, progressStore.getSnapshot().coins);
+      hud.setBattleRewardDiamonds(earned, progressStore.getSnapshot().diamonds);
       customizeOverlay.refresh();
-      homeOverlay.refresh(currentSelection);
+      homeOverlay.refresh(assembledSelection);
       gachaOverlay.syncStatus();
     }
     hud.sync(world, rawDt, shootHud);

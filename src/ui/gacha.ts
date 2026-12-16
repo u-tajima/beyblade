@@ -1,4 +1,8 @@
-import { getPartThumbUrl, type PartCategory } from '../data/partsCatalog';
+import {
+  getGachaVideoUrl,
+  getPartThumbUrl,
+  type PartCategory,
+} from '../data/partsCatalog';
 import {
   SINGLE_PULL_COST,
   type GachaPullItem,
@@ -16,12 +20,13 @@ const CATEGORY_LABEL: Record<PartCategory, string> = {
   bottom: 'BOT',
 };
 
+const VIDEO_FALLBACK_TIMEOUT_MS = 3200;
+
 export class GachaOverlay {
   private readonly root: HTMLDivElement;
-  private readonly coinEl: HTMLSpanElement;
+  private readonly diamondEl: HTMLSpanElement;
   private readonly collectionEl: HTMLSpanElement;
   private readonly stageBanner: HTMLDivElement;
-  private readonly stageSummon: HTMLDivElement;
   private readonly stageResult: HTMLDivElement;
   private readonly resultCard: HTMLDivElement;
   private readonly resultRarityEl: HTMLSpanElement;
@@ -33,9 +38,14 @@ export class GachaOverlay {
   private readonly equipBtn: HTMLButtonElement;
   private readonly pullBtn: HTMLButtonElement;
 
+  // フルスクリーン3D演出動画レイヤー
+  private readonly videoLayer: HTMLDivElement;
+  private readonly videoEl: HTMLVideoElement;
+  private readonly skipBtn: HTMLButtonElement;
+
   private readonly store: PlayerProgressStore;
   private readonly callbacks: GachaCallbacks;
-  private summonTimerId: number | null = null;
+  private fallbackTimerId: number | null = null;
   private isSummoning = false;
   private lastPulled: GachaPullItem | null = null;
 
@@ -60,12 +70,12 @@ export class GachaOverlay {
             <span class="gacha-badge">GACHA</span>
             <span class="collection-chip" data-role="gacha-collection">6 / 27</span>
           </div>
-          <div class="coin-pill">
+          <div class="diamond-pill">
             <svg viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden="true">
-              <circle cx="10" cy="10" r="8" fill="#d4af37" stroke="#f5e6a3" stroke-width="1.4" />
-              <polygon points="10,4.8 13.2,10 10,15.2 6.8,10" fill="#5c4310" />
+              <polygon points="10,2 17.5,8.2 10,18 2.5,8.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.3" />
+              <polygon points="10,2 13.4,8.2 10,18 6.6,8.2" fill="rgba(224,242,254,0.45)" />
             </svg>
-            <span data-role="gacha-coins">1,500</span>
+            <span data-role="gacha-diamonds">150</span>
           </div>
         </header>
 
@@ -93,14 +103,7 @@ export class GachaOverlay {
               <span class="rate-chip rate-r">R 38%</span>
               <span class="rate-chip rate-n">N 36%</span>
             </div>
-            <div class="gacha-banner-sub">重複パーツは自動でコイン還元</div>
-          </div>
-
-          <div class="gacha-summon hidden" data-role="gacha-summon" data-rarity="R">
-            <div class="summon-ring summon-ring-outer"></div>
-            <div class="summon-ring summon-ring-inner"></div>
-            <div class="summon-flash"></div>
-            <div class="summon-label">FORGING...</div>
+            <div class="gacha-banner-sub">重複パーツは自動でダイヤ還元</div>
           </div>
 
           <div class="gacha-single-result hidden" data-role="gacha-result">
@@ -121,7 +124,7 @@ export class GachaOverlay {
                 <div class="gacha-reveal-sub" data-role="result-sub">3枚アッパー</div>
               </div>
               <button type="button" class="gacha-equip-btn" data-role="result-equip">
-                今すぐ装備する
+                カスタムで確認する
               </button>
             </div>
           </div>
@@ -130,18 +133,37 @@ export class GachaOverlay {
         <footer class="gacha-footer">
           <button type="button" class="gacha-pull-single" data-role="pull-1">
             <span class="pull-title">ガチャを引く</span>
-            <span class="pull-cost">${SINGLE_PULL_COST} COIN</span>
+            <span class="pull-cost">
+              <svg viewBox="0 0 20 20" width="11" height="11" fill="none" aria-hidden="true">
+                <polygon points="10,2 17.5,8.2 10,18 2.5,8.2" fill="#7dd3fc" stroke="#f0f9ff" stroke-width="1.3" />
+              </svg>
+              <span>${SINGLE_PULL_COST} ダイヤ</span>
+            </span>
           </button>
         </footer>
       </div>
     `;
 
-    container.appendChild(this.root);
+    this.videoLayer = document.createElement('div');
+    this.videoLayer.className = 'gacha-video-layer hidden';
+    this.videoLayer.innerHTML = `
+      <video
+        class="gacha-video-player"
+        data-role="gacha-video"
+        muted
+        playsinline
+        preload="auto"
+      ></video>
+      <div class="gacha-video-caption">FORGING CORE...</div>
+      <button type="button" class="gacha-skip-btn" data-role="gacha-skip">SKIP</button>
+    `;
 
-    this.coinEl = this.mustQuery<HTMLSpanElement>('[data-role="gacha-coins"]');
+    container.appendChild(this.root);
+    container.appendChild(this.videoLayer);
+
+    this.diamondEl = this.mustQuery<HTMLSpanElement>('[data-role="gacha-diamonds"]');
     this.collectionEl = this.mustQuery<HTMLSpanElement>('[data-role="gacha-collection"]');
     this.stageBanner = this.mustQuery<HTMLDivElement>('[data-role="gacha-banner"]');
-    this.stageSummon = this.mustQuery<HTMLDivElement>('[data-role="gacha-summon"]');
     this.stageResult = this.mustQuery<HTMLDivElement>('[data-role="gacha-result"]');
     this.resultCard = this.mustQuery<HTMLDivElement>('[data-role="result-card"]');
     this.resultRarityEl = this.mustQuery<HTMLSpanElement>('[data-role="result-rarity"]');
@@ -153,11 +175,23 @@ export class GachaOverlay {
     this.equipBtn = this.mustQuery<HTMLButtonElement>('[data-role="result-equip"]');
     this.pullBtn = this.mustQuery<HTMLButtonElement>('[data-role="pull-1"]');
 
+    const vEl = this.videoLayer.querySelector<HTMLVideoElement>('[data-role="gacha-video"]');
+    const sBtn = this.videoLayer.querySelector<HTMLButtonElement>('[data-role="gacha-skip"]');
+    if (!vEl || !sBtn) {
+      throw new Error('Gacha video elements not found');
+    }
+    this.videoEl = vEl;
+    this.skipBtn = sBtn;
+
     this.pullBtn.addEventListener('click', () => this.executeSinglePull());
     this.equipBtn.addEventListener('click', () => {
       if (!this.lastPulled) return;
       this.callbacks.onEquipPulledPart(this.lastPulled.part.category, this.lastPulled.part.id);
     });
+
+    this.skipBtn.addEventListener('click', () => this.finishSummonVideo());
+    this.videoEl.addEventListener('ended', () => this.finishSummonVideo());
+    this.videoEl.addEventListener('error', () => this.finishSummonVideo());
 
     this.syncStatus();
   }
@@ -168,8 +202,8 @@ export class GachaOverlay {
       this.syncStatus();
       if (!this.isSummoning) {
         this.stageBanner.classList.remove('hidden');
-        this.stageSummon.classList.add('hidden');
         this.stageResult.classList.add('hidden');
+        this.videoLayer.classList.add('hidden');
       }
     }
   }
@@ -180,40 +214,63 @@ export class GachaOverlay {
 
   public syncStatus(): void {
     const snap = this.store.getSnapshot();
-    this.coinEl.textContent = snap.coins.toLocaleString();
+    this.diamondEl.textContent = snap.diamonds.toLocaleString();
     this.collectionEl.textContent = `${snap.ownedCount} / ${snap.totalParts}`;
     this.pullBtn.disabled = this.isSummoning || !this.store.canAfford(SINGLE_PULL_COST);
   }
 
   private executeSinglePull(): void {
     if (this.isSummoning) return;
-    const results = this.store.pullGacha(1);
-    if (!results || results.length === 0) return;
+    const item = this.store.pullSingleGacha();
+    if (!item) return;
 
-    const item = results[0];
     this.lastPulled = item;
     this.isSummoning = true;
     this.syncStatus();
 
     this.stageBanner.classList.add('hidden');
     this.stageResult.classList.add('hidden');
-    this.stageSummon.dataset.rarity = item.part.rarity;
-    this.stageSummon.classList.remove('hidden', 'anim');
-    void this.stageSummon.offsetWidth;
-    this.stageSummon.classList.add('anim');
 
-    if (this.summonTimerId !== null) {
-      window.clearTimeout(this.summonTimerId);
+    // レアリティ帯別の3D演出動画（gacha_std / gacha_sr / gacha_ssr）を再生
+    const videoSrc = getGachaVideoUrl(item.part.rarity);
+    this.videoEl.pause();
+    if (this.videoEl.getAttribute('src') !== videoSrc) {
+      this.videoEl.src = videoSrc;
     }
+    this.videoEl.currentTime = 0;
+    this.videoLayer.classList.remove('hidden');
 
-    this.summonTimerId = window.setTimeout(() => {
-      this.summonTimerId = null;
-      this.isSummoning = false;
-      this.stageSummon.classList.add('hidden');
-      this.renderSingleResult(item);
-      this.syncStatus();
-      this.callbacks.onPullCompleted();
-    }, 640);
+    if (this.fallbackTimerId !== null) {
+      window.clearTimeout(this.fallbackTimerId);
+    }
+    this.fallbackTimerId = window.setTimeout(() => {
+      this.finishSummonVideo();
+    }, VIDEO_FALLBACK_TIMEOUT_MS);
+
+    const playPromise = this.videoEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // 自動再生制限などで動画再生できない環境でも即リビールへフォールバック
+        this.finishSummonVideo();
+      });
+    }
+  }
+
+  private finishSummonVideo(): void {
+    if (!this.isSummoning) return;
+    if (this.fallbackTimerId !== null) {
+      window.clearTimeout(this.fallbackTimerId);
+      this.fallbackTimerId = null;
+    }
+    this.videoEl.pause();
+    this.videoLayer.classList.add('hidden');
+    this.isSummoning = false;
+
+    if (this.lastPulled) {
+      this.renderSingleResult(this.lastPulled);
+    }
+    this.syncStatus();
+    this.callbacks.onPullCompleted();
   }
 
   private renderSingleResult(item: GachaPullItem): void {
@@ -230,7 +287,7 @@ export class GachaOverlay {
       this.resultStatusEl.textContent = 'NEW';
     } else {
       this.resultStatusEl.className = 'gacha-tag-dupe';
-      this.resultStatusEl.textContent = `重複 +${item.refundCoins} COIN`;
+      this.resultStatusEl.textContent = `重複 +${item.refundDiamonds} ダイヤ`;
     }
 
     this.resultImg.src = item.part.thumbPath;

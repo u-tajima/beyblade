@@ -12,11 +12,11 @@ import { GIMMICK_META } from '../physics/gimmickSystem';
 import type { HighlightLayer } from '../render/beyRenderer';
 
 export interface CustomizeCallbacks {
-  onSelectionChange: (
+  onDraftChange: (
     selection: LoadoutSelection,
     activeLayer: HighlightLayer,
   ) => void;
-  onConfirmAssemble: (selection: LoadoutSelection) => void;
+  onAssembleConfirm: (selection: LoadoutSelection) => void;
 }
 
 const TIP_WIDTH_JA = {
@@ -30,6 +30,10 @@ const TIP_MATERIAL_JA = {
   pom: 'POM',
   metal: 'メタル',
 } as const;
+
+function selectionsEqual(a: LoadoutSelection, b: LoadoutSelection): boolean {
+  return a.topId === b.topId && a.midId === b.midId && a.bottomId === b.bottomId;
+}
 
 function computeStatsPercent(selection: LoadoutSelection): {
   atk: number;
@@ -71,14 +75,17 @@ export class CustomizeOverlay {
   private readonly assembleBanner: HTMLDivElement;
   private readonly statBars: Record<'atk' | 'def' | 'sta' | 'bst', HTMLDivElement>;
   private readonly gimmickLine: HTMLDivElement;
-  private readonly coinEl: HTMLSpanElement;
+  private readonly diamondEl: HTMLSpanElement;
   private readonly collectionEl: HTMLSpanElement;
-  private readonly lockToast: HTMLDivElement;
+  private readonly toastEl: HTMLDivElement;
+  private readonly assembleBtn: HTMLButtonElement;
+  private readonly assembleBtnLabel: HTMLSpanElement;
   private readonly tabButtons: Map<HighlightLayer, HTMLButtonElement> = new Map();
   private readonly cardsHost: HTMLDivElement;
 
   private activeLayer: HighlightLayer = 'top';
-  private selection: LoadoutSelection;
+  private draftSelection: LoadoutSelection;
+  private assembledSelection: LoadoutSelection;
   private readonly store: PlayerProgressStore;
   private readonly callbacks: CustomizeCallbacks;
   private toastTimerId: number | null = null;
@@ -89,7 +96,8 @@ export class CustomizeOverlay {
     store: PlayerProgressStore,
     callbacks: CustomizeCallbacks,
   ) {
-    this.selection = { ...initialSelection };
+    this.draftSelection = { ...initialSelection };
+    this.assembledSelection = { ...initialSelection };
     this.store = store;
     this.callbacks = callbacks;
 
@@ -104,16 +112,13 @@ export class CustomizeOverlay {
             <span class="collection-chip" data-role="custom-collection">6/27</span>
           </div>
           <div class="custom-header-right">
-            <div class="coin-pill coin-pill-sm">
+            <div class="diamond-pill diamond-pill-sm">
               <svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true">
-                <circle cx="10" cy="10" r="8" fill="#d4af37" stroke="#f5e6a3" stroke-width="1.4" />
-                <polygon points="10,4.8 13.2,10 10,15.2 6.8,10" fill="#5c4310" />
+                <polygon points="10,2 17.5,8.2 10,18 2.5,8.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1.3" />
+                <polygon points="10,2 13.4,8.2 10,18 6.6,8.2" fill="rgba(224,242,254,0.45)" />
               </svg>
-              <span data-role="custom-coins">1,500</span>
+              <span data-role="custom-diamonds">150</span>
             </div>
-            <button type="button" class="custom-battle-mini" data-role="confirm-btn">
-              <span>出撃</span>
-            </button>
           </div>
         </div>
         <div class="custom-gimmicks" data-role="gimmick-line"></div>
@@ -137,7 +142,7 @@ export class CustomizeOverlay {
         </div>
       </section>
 
-      <div class="lock-toast hidden" data-role="lock-toast">ガチャで解放できます</div>
+      <div class="lock-toast hidden" data-role="custom-toast">ガチャで解放できます</div>
 
       <section class="custom-bottom">
         <div class="layer-tabs" data-role="layer-tabs">
@@ -146,13 +151,16 @@ export class CustomizeOverlay {
           <button type="button" class="layer-tab" data-layer="bottom">BOT</button>
         </div>
         <div class="part-thumb-grid" data-role="part-cards"></div>
+        <button type="button" class="assemble-confirm-btn" data-role="assemble-btn">
+          <span data-role="assemble-btn-label">アセンブル確定</span>
+        </button>
       </section>
     `;
 
     this.assembleBanner = document.createElement('div');
     this.assembleBanner.className = 'assemble-banner hidden';
     this.assembleBanner.innerHTML = `
-      <div class="assemble-banner-inner">アセンブリ完了</div>
+      <div class="assemble-banner-inner">アセンブル完了</div>
     `;
 
     container.appendChild(this.root);
@@ -165,9 +173,11 @@ export class CustomizeOverlay {
       bst: this.mustQuery<HTMLDivElement>('[data-stat="bst"]'),
     };
     this.gimmickLine = this.mustQuery<HTMLDivElement>('[data-role="gimmick-line"]');
-    this.coinEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-coins"]');
+    this.diamondEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-diamonds"]');
     this.collectionEl = this.mustQuery<HTMLSpanElement>('[data-role="custom-collection"]');
-    this.lockToast = this.mustQuery<HTMLDivElement>('[data-role="lock-toast"]');
+    this.toastEl = this.mustQuery<HTMLDivElement>('[data-role="custom-toast"]');
+    this.assembleBtn = this.mustQuery<HTMLButtonElement>('[data-role="assemble-btn"]');
+    this.assembleBtnLabel = this.mustQuery<HTMLSpanElement>('[data-role="assemble-btn-label"]');
     this.cardsHost = this.mustQuery<HTMLDivElement>('[data-role="part-cards"]');
 
     for (const layer of ['top', 'mid', 'bottom'] as const) {
@@ -176,22 +186,30 @@ export class CustomizeOverlay {
       btn.addEventListener('click', () => {
         this.activeLayer = layer;
         this.renderTabsAndCards();
-        this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+        this.callbacks.onDraftChange(this.getDraftSelection(), this.activeLayer);
       });
     }
 
-    this.mustQuery<HTMLButtonElement>('[data-role="confirm-btn"]').addEventListener(
-      'click',
-      () => {
-        this.callbacks.onConfirmAssemble(this.getSelection());
-      },
-    );
+    this.assembleBtn.addEventListener('click', () => {
+      this.assembledSelection = { ...this.draftSelection };
+      this.syncAssembleButtonState();
+      this.callbacks.onAssembleConfirm(this.getAssembledSelection());
+    });
 
     this.refresh();
   }
 
-  public getSelection(): LoadoutSelection {
-    return { ...this.selection };
+  public getDraftSelection(): LoadoutSelection {
+    return { ...this.draftSelection };
+  }
+
+  public getAssembledSelection(): LoadoutSelection {
+    return { ...this.assembledSelection };
+  }
+
+  public syncDraftToAssembled(): void {
+    this.draftSelection = { ...this.assembledSelection };
+    this.refresh();
   }
 
   public getActiveLayer(): HighlightLayer {
@@ -201,29 +219,42 @@ export class CustomizeOverlay {
   public setActiveLayer(layer: HighlightLayer): void {
     this.activeLayer = layer;
     this.renderTabsAndCards();
-    this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+    this.callbacks.onDraftChange(this.getDraftSelection(), this.activeLayer);
   }
 
   public equipPart(layer: HighlightLayer, partId: string): void {
     if (!this.store.isOwned(partId)) return;
     this.activeLayer = layer;
     if (layer === 'top') {
-      this.selection = { ...this.selection, topId: partId };
+      this.draftSelection = { ...this.draftSelection, topId: partId };
     } else if (layer === 'mid') {
-      this.selection = { ...this.selection, midId: partId };
+      this.draftSelection = { ...this.draftSelection, midId: partId };
     } else {
-      this.selection = { ...this.selection, bottomId: partId };
+      this.draftSelection = { ...this.draftSelection, bottomId: partId };
     }
     this.refresh();
-    this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+    this.callbacks.onDraftChange(this.getDraftSelection(), this.activeLayer);
   }
 
   public refresh(): void {
     const snap = this.store.getSnapshot();
-    this.coinEl.textContent = snap.coins.toLocaleString();
+    this.diamondEl.textContent = snap.diamonds.toLocaleString();
     this.collectionEl.textContent = `${snap.ownedCount}/${snap.totalParts}`;
     this.renderStats();
     this.renderTabsAndCards();
+    this.syncAssembleButtonState();
+  }
+
+  public showToast(message: string): void {
+    this.toastEl.textContent = message;
+    this.toastEl.classList.remove('hidden');
+    if (this.toastTimerId !== null) {
+      window.clearTimeout(this.toastTimerId);
+    }
+    this.toastTimerId = window.setTimeout(() => {
+      this.toastTimerId = null;
+      this.toastEl.classList.add('hidden');
+    }, 1800);
   }
 
   public setVisible(visible: boolean): void {
@@ -237,14 +268,20 @@ export class CustomizeOverlay {
     this.assembleBanner.classList.toggle('hidden', !visible);
   }
 
+  private syncAssembleButtonState(): void {
+    const isDirty = !selectionsEqual(this.draftSelection, this.assembledSelection);
+    this.assembleBtn.classList.toggle('is-dirty', isDirty);
+    this.assembleBtnLabel.textContent = isDirty ? 'アセンブル確定' : 'アセンブル';
+  }
+
   private renderStats(): void {
-    const pct = computeStatsPercent(this.selection);
+    const pct = computeStatsPercent(this.draftSelection);
     this.statBars.atk.style.width = `${pct.atk}%`;
     this.statBars.def.style.width = `${pct.def}%`;
     this.statBars.sta.style.width = `${pct.sta}%`;
     this.statBars.bst.style.width = `${pct.bst}%`;
 
-    const loadout = resolveLoadout(this.selection);
+    const loadout = resolveLoadout(this.draftSelection);
     const midSkill = GIMMICK_META[loadout.mid.gimmickId];
     const botDesc = `${TIP_WIDTH_JA[loadout.bottom.tipWidth]}${TIP_MATERIAL_JA[loadout.bottom.tipMaterial]}`;
     this.gimmickLine.textContent = `高さ${loadout.mid.heightLabel}・${midSkill.shortLabel}・${botDesc}`;
@@ -262,24 +299,23 @@ export class CustomizeOverlay {
         ? TOP_PARTS.map((p) => ({
             id: p.id,
             rarity: p.rarity,
-            selected: p.id === this.selection.topId,
+            selected: p.id === this.draftSelection.topId,
             owned: this.store.isOwned(p.id),
           }))
         : this.activeLayer === 'mid'
           ? MID_PARTS.map((p) => ({
               id: p.id,
               rarity: p.rarity,
-              selected: p.id === this.selection.midId,
+              selected: p.id === this.draftSelection.midId,
               owned: this.store.isOwned(p.id),
             }))
           : BOTTOM_PARTS.map((p) => ({
               id: p.id,
               rarity: p.rarity,
-              selected: p.id === this.selection.bottomId,
+              selected: p.id === this.draftSelection.bottomId,
               owned: this.store.isOwned(p.id),
             }));
 
-    // 所持パーツを優先して前に並べる
     const items = [...rawItems].sort((a, b) => Number(b.owned) - Number(a.owned));
 
     for (const item of items) {
@@ -322,34 +358,24 @@ export class CustomizeOverlay {
 
       tile.addEventListener('click', () => {
         if (!item.owned) {
-          this.showLockToast();
+          this.showToast('ガチャで解放できます');
           return;
         }
         if (this.activeLayer === 'top') {
-          this.selection = { ...this.selection, topId: item.id };
+          this.draftSelection = { ...this.draftSelection, topId: item.id };
         } else if (this.activeLayer === 'mid') {
-          this.selection = { ...this.selection, midId: item.id };
+          this.draftSelection = { ...this.draftSelection, midId: item.id };
         } else {
-          this.selection = { ...this.selection, bottomId: item.id };
+          this.draftSelection = { ...this.draftSelection, bottomId: item.id };
         }
         this.renderStats();
         this.renderTabsAndCards();
-        this.callbacks.onSelectionChange(this.getSelection(), this.activeLayer);
+        this.syncAssembleButtonState();
+        this.callbacks.onDraftChange(this.getDraftSelection(), this.activeLayer);
       });
 
       this.cardsHost.appendChild(tile);
     }
-  }
-
-  private showLockToast(): void {
-    this.lockToast.classList.remove('hidden');
-    if (this.toastTimerId !== null) {
-      window.clearTimeout(this.toastTimerId);
-    }
-    this.toastTimerId = window.setTimeout(() => {
-      this.toastTimerId = null;
-      this.lockToast.classList.add('hidden');
-    }, 1500);
   }
 
   private mustQuery<T extends Element>(selector: string): T {
